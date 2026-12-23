@@ -82,20 +82,20 @@ void main(){
     // hazy water-rich sub-Neptune: soft bands under thick haze
     float lat = o.y;
     float bands = fbm(vec3(lat * 6.0, lat * 2.0, 0.0) + vec3(fbm(o * 3.0 + uTime * 0.005) * 1.5));
-    base = mix(vec3(0.38, 0.55, 0.62), vec3(0.62, 0.74, 0.78), bands);
+    base = mix(vec3(0.22, 0.38, 0.48), vec3(0.58, 0.7, 0.74), smoothstep(0.3, 0.7, bands));
     base = mix(base, vec3(0.75, 0.82, 0.86), smoothstep(0.55, 0.8, cl) * 0.4);
     atmo = 0.9;
     atmoCol = vec3(0.65, 0.85, 0.95);
   }
   float d = clamp((ndl + 0.04) / 1.04, 0.0, 1.0);
-  vec3 col = base * d * uStarColor * 1.25;
+  vec3 col = base * d * uStarColor * 0.78;
   vec3 H = normalize(L + V);
   col += uStarColor * pow(max(dot(N, H), 0.0), 50.0) * spec * d * 0.9;
   // sunset ring at the terminator
-  col += uStarColor * vec3(1.0, 0.45, 0.2) * exp(-pow((ndl - 0.03) * 9.0, 2.0)) * 0.12;
+  col += uStarColor * vec3(1.0, 0.45, 0.2) * exp(-pow((ndl - 0.03) * 9.0, 2.0)) * 0.05;
   float ndv = max(dot(N, V), 0.0);
   float rim = pow(1.0 - ndv, 3.0) * smoothstep(-0.3, 0.4, ndl);
-  col = mix(col, atmoCol * uStarColor * 1.0, clamp(rim * atmo * 1.2, 0.0, 0.7));
+  col = mix(col, atmoCol * uStarColor * 0.7, clamp(rim * atmo, 0.0, 0.5));
   gl_FragColor = vec4(col * uWeight, 1.0);
 }`;
 
