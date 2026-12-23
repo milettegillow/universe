@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Credits - Universe</title>
+<meta name="description" content="Sources and licences for Universe">
+<meta name="theme-color" content="#050403">
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="canonical" href="https://universe.milettegillow.com/credits.html">
+<style>
+@font-face {
+  font-family: 'Playfair Display';
+  src: url('/assets/fonts/playfair-display-400.woff2') format('woff2');
+  font-weight: 400; font-style: normal; font-display: swap;
+}
+:root { --ink: #f3ece0; --ink-soft: rgba(243, 236, 224, 0.84); --gold: #e9c98f; }
+* { box-sizing: border-box; }
+html { background: #050403; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  color: var(--ink);
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 18px;
+  line-height: 1.6;
+  background: radial-gradient(ellipse at 50% 0%, rgba(233, 201, 143, 0.07), rgba(5, 4, 3, 0) 60%), #050403;
+}
+main {
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: calc(64px + env(safe-area-inset-top, 0px)) 24px calc(80px + env(safe-area-inset-bottom, 0px));
+}
+h1, h2 { font-family: 'Playfair Display', Georgia, serif; font-weight: 400; }
+h1 { font-size: clamp(40px, 8vw, 64px); line-height: 1.1; margin: 0 0 0.6em; }
+h2 { font-size: 28px; margin: 2.2em 0 0.5em; }
+p, li { color: var(--ink-soft); }
+ul { list-style: none; padding: 0; margin: 0; }
+li { margin: 0 0 0.9em; }
+a { color: var(--ink); text-decoration: underline; text-decoration-color: rgba(233, 201, 143, 0.5); text-underline-offset: 3px; }
+a:hover, a:focus-visible { text-decoration-color: var(--gold); }
+a:focus-visible { outline: 2px solid var(--gold); outline-offset: 4px; }
+.back { display: inline-block; margin-bottom: 2.4em; text-decoration: none; color: var(--ink-soft); }
+.back:hover { color: var(--ink); }
+.name { color: var(--ink); }
+</style>
+</head>
+<body>
+<main>
+  <a class="back" href="/">Back to the universe</a>
+  <h1>Credits</h1>
+  <p>Universe is a hand-made model. Sizes and distances in the solar system are squeezed together so that everything fits, but every distance and figure in the text uses real values. The landscapes you fall into, the exoplanets and the black holes are imagined from what scientists have measured.</p>
+
+  <h2>Maps of the planets and moons</h2>
+  <ul>
+    <li><span class="name">The Sun, Mercury, Venus, Earth (with its clouds and night lights), the Moon, Mars, Jupiter, Saturn and its rings, Uranus and Neptune</span>, and the Milky Way seen from Earth: <a href="https://www.solarsystemscope.com/textures/">Solar System Scope</a>, made from NASA mission data, licensed under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.</li>
+    <li><span class="name">Europa</span>: colour map by Seek9750 on Wikimedia Commons, from NASA and USGS data, released into the public domain under <a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0</a>.</li>
+    <li><span class="name">Ganymede</span>: map by Askaniy Anpilogov and others, from NASA, USGS and Juno data, licensed under <a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a>.</li>
+    <li><span class="name">Callisto</span>: map by Askaniy Anpilogov and John van Vliet, from NASA and USGS data, licensed under <a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a>.</li>
+    <li><span class="name">Io</span>: USGS Astrogeology Science Center global mosaic from Galileo and Voyager images, public domain, blended with a public domain NASA Galileo and Voyager colour map.</li>
+    <li><span class="name">Enceladus</span>: NASA, JPL-Caltech, Space Science Institute and Lunar and Planetary Institute colour map (PIA18435), public domain.</li>
+    <li><span class="name">Titan</span>: NASA, JPL-Caltech and Space Science Institute global map from Cassini (PIA19658), public domain.</li>
+    <li><span class="name">Triton</span>: NASA, JPL and USGS map from Voyager 2, public domain. The part Voyager never saw is filled in.</li>
+    <li><span class="name">Pluto</span>: NASA, Johns Hopkins University Applied Physics Laboratory and Southwest Research Institute colour mosaic from New Horizons, public domain. The part New Horizons never saw is filled in.</li>
+    <li>Charon, the exoplanets, the stars seen close up and every landscape are drawn by the program itself.</li>
+  </ul>
+
+  <h2>Stars</h2>
+  <ul>
+    <li>Positions, brightness and colours of nearby stars: the <a href="https://github.com/astronexus/HYG-Database">HYG database</a> by David Nash (astronexus), version 4.1, licensed under <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>. It combines the Hipparcos, Yale Bright Star and Gliese catalogues. Universe uses a smaller copy of it, which is shared under the same licence.</li>
+    <li>TRAPPIST-1, LHS 1140 and K2-18: positions from the <a href="https://exoplanetarchive.ipac.caltech.edu/">NASA Exoplanet Archive</a>.</li>
+  </ul>
+
+  <h2>Facts</h2>
+  <ul>
+    <li>Figures are checked against NASA, ESA and peer-reviewed papers. The full list of sources, and of anything that could not be confirmed, is in <a href="/FACTS.md">FACTS.md</a>.</li>
+  </ul>
+
+  <h2>Type and code</h2>
+  <ul>
+    <li><span class="name">Playfair Display</span> by Claus Eggers Sørensen, licensed under the <a href="https://openfontlicense.org/">SIL Open Font License 1.1</a>.</li>
+    <li><span class="name">Three.js</span> release 170, by the three.js authors, licensed under the <a href="https://github.com/mrdoob/three.js/blob/dev/LICENSE">MIT licence</a>.</li>
+  </ul>
+
+  <p style="margin-top: 3em;"><a class="back" href="/">Back to the universe</a></p>
+</main>
+</body>
+</html>

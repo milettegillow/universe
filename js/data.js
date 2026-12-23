@@ -64,7 +64,7 @@ export const SOLAR = [
       s('2 km up', '2°C', 'Cloud, and the first smell of rain.'),
       s('The ground', '15°C', 'Everyone you have ever met is here.'),
     ],
-    facts: ["A day was only about 22 hours long in the time of the early dinosaurs' distant ancestors.", 'You are moving round the Sun at 30 km a second.'],
+    facts: ["A day was only about 22 hours long 400 million years ago, when the first animals crawled onto land.", 'You are moving round the Sun at 30 km a second.'],
     fall: 'earth',
   },
   {
@@ -114,7 +114,7 @@ export const SOLAR = [
       s('The plains', '-130°C', 'Sulphur frost in yellow, orange and white.'),
       s('The lava lake', 'Over 1,000°C', "Jupiter's pull bends the whole moon until its insides melt."),
     ],
-    facts: ['More than 400 volcanoes.', 'Io goes round Jupiter in 42 hours.'],
+    facts: ['About 400 active volcanoes.', 'Io goes round Jupiter in 42 hours.'],
     fall: 'io',
   },
   {
@@ -187,7 +187,7 @@ export const SOLAR = [
     line: 'Rain, rivers and seas, all of them liquid methane.',
     life: 'There are methane seas on top, and perhaps pockets of warm water deep in the ice.',
     stops: [
-      s('300 km up', '-120°C', 'Orange haze, thicker than any smog.'),
+      s('300 km up', '-90°C', 'Orange haze, thicker than any smog.'),
       s('20 km up', '-195°C', 'Methane rain, falling as slowly as snow.'),
       s('The shore', '-179°C', 'The air is so thick that you could strap on wings and fly.'),
     ],
@@ -274,14 +274,14 @@ export const EXOPLANETS = [
     life: 'It could have oceans, if it has air. We are still trying to find out.' },
   { id: 'lhs-1140-b', name: 'LHS 1140 b', host: 'LHS 1140', pos: [46.2673, -15.4771, -3.318], absmag: 13.3, ci: 1.9,
     starTemp: 3096, starAngular: 0.0105, kind: 'exoplanet', look: 'ice',
-    line: 'Bigger than Earth, and strangely light for its size.',
+    line: 'Bigger than Earth, and lighter than a rocky world its size should be.',
     facts: ['49 light years away.', 'A year lasts 25 days.'],
     life: 'It may be covered in water or ice. This has not been confirmed.' },
   { id: 'k2-18-b', name: 'K2-18 b', host: 'K2-18', pos: [-122.0758, 8.7067, -21.1502], absmag: 10.6, ci: 1.5,
     starTemp: 3457, starAngular: 0.0096, kind: 'exoplanet', look: 'hycean',
     line: 'Between Earth and Neptune in size. Nothing like it goes round our Sun.',
     facts: ['124 light years away.', 'A year lasts 33 days.'],
-    life: 'Probably rich in water. Nobody knows if there is an ocean.' },
+    life: 'Possibly rich in water. Nobody knows if there is an ocean.' },
 ];
 
 // Black holes. Gaia BH21 lives in the stars layer (light years, ecliptic frame),
