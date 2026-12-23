@@ -41,12 +41,12 @@ function uniforms() {
   const f = (k, v) => (u[k] = { value: v });
   ['uTime', 'uAspect', 'uTanHalf', 'uYaw', 'uPitch', 'uAlt', 'uR', 'uCover', 'uExposure', 'uSunSize', 'uHs', 'uAtmo', 'uFogDen',
     'uCloudBase', 'uCloudTop', 'uCloudCover', 'uCloudScale', 'uAmp', 'uScale', 'uSea', 'uTexOn', 'uParentOn', 'uParentAng', 'uParentRing',
-    'uIce', 'uFloor', 'uWind', 'uLightScale', 'uGlowAmt', 'uDark', 'uLightning', 'uRing', 'uHeat'].forEach(k => f(k, 0));
+    'uTexBias', 'uCloudMapOn', 'uMapSea', 'uVeil', 'uIce', 'uFloor', 'uWind', 'uLightScale', 'uGlowAmt', 'uDark', 'uLightning', 'uRing', 'uHeat'].forEach(k => f(k, 0));
   ['uSun', 'uSunCol', 'uSkyZen', 'uSkyHor', 'uFogCol', 'uCloudCol', 'uGroundA', 'uGroundB', 'uGroundC', 'uSeaCol', 'uParentDir', 'uParentTint',
     'uDeck0', 'uDeck1', 'uDeck2', 'uDeck3', 'uGlow'].forEach(k => f(k, new THREE.Vector3()));
   ['uFeat', 'uFeat2', 'uFeat3', 'uDeckAlt', 'uDeckScale', 'uDeckDen'].forEach(k => f(k, new THREE.Vector4()));
   f('uOffset', new THREE.Vector2()); f('uLand', new THREE.Vector2());
-  f('tScene', null); f('uTex', null); f('uParentTex', null); f('uRingTex', null);
+  f('tScene', null); f('uTex', null); f('uParentTex', null); f('uRingTex', null); f('uCloudTex', null);
   return u;
 }
 
@@ -122,6 +122,7 @@ export class Falls {
       if (W.parent.tex === 'charon') this.u.uParentTex.value = this.charon ||= charonTexture();
       else this.u.uParentTex.value = texture(W.parent.tex, { priority: 0 });
     }
+    this.u.uCloudTex.value = W.cloudMap ? texture(W.cloudMap, { priority: 0 }) : this.black;
     if (W.ring || W.parent?.ring) this.u.uRingTex.value = texture('saturn-ring.png', { priority: 0 });
     this.fs.mesh.material = this.material(W.T);
   }
@@ -253,6 +254,9 @@ export class Falls {
     const tex = U.uTex.value;
     U.uTexOn.value = tex && tex !== this.black && tex.userData?.ready ? 1 : 0;
     U.uLand.value.set(...(W.land || [0, 0]));
+    U.uTexBias.value = W.texBias || 0; U.uMapSea.value = W.mapSea ? 1 : 0; U.uVeil.value = W.veil || 0;
+    const ctx = U.uCloudTex.value;
+    U.uCloudMapOn.value = ctx && ctx !== this.black && ctx.userData?.ready ? 1 : 0;
     const P = W.parent;
     U.uParentOn.value = P && U.uParentTex.value?.userData?.ready ? 1 : 0;
     if (P) {

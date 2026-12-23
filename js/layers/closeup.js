@@ -19,14 +19,14 @@ void main(){
   vec3 o = normalize(vObj);
   float scale = 34.0 / uCells;
   vec2 v1 = voronoi3(o * scale + vec3(0.0, uTime * 0.03, uTime * 0.02));
-  float gran = smoothstep(0.0, 0.9, v1.y - v1.x);
+  float gran = smoothstep(0.0, 0.6, v1.y - v1.x);
   float big = fbm(o * (3.0 / uCells) + uTime * 0.01);
   float n = 0.55 + 0.45 * gran;
   n *= 0.75 + 0.5 * big;
   float spots = smoothstep(0.62, 0.7, fbm(o * 2.2 + 3.0)) * uSpots;
   n *= 1.0 - spots * 0.75;
   float limb = 0.3 + 0.7 * pow(mu, 0.6);
-  vec3 col = uColor * n * limb * 1.9;
+  vec3 col = uColor * n * limb * 1.3;
   col = mix(col, col * vec3(1.15, 0.75, 0.5), (1.0 - mu) * 0.6);
   gl_FragColor = vec4(col * uWeight, 1.0);
 }`;
@@ -35,14 +35,14 @@ const coronaVert = /* glsl */`
 varying vec2 vUv;
 void main(){ vUv = uv * 2.0 - 1.0; vec4 mv = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0); mv.xy += position.xy * length(modelMatrix[0].xyz); gl_Position = projectionMatrix * mv; }`;
 const coronaFrag = /* glsl */`
-uniform vec3 uColor; uniform float uWeight; uniform float uTime; uniform float uExtent; varying vec2 vUv;
+uniform vec3 uColor; uniform float uWeight; uniform float uTime; uniform float uExtent; uniform float uInner; varying vec2 vUv;
 ${NOISE}
 void main(){
-  float r = length(vUv) * uExtent; if (r < 0.985) discard;
+  float r = length(vUv) * uExtent; if (r < 0.985 * uInner) discard; r = max(r, 1.0);
   float a = atan(vUv.y, vUv.x);
   float rays = 0.75 + 0.25 * fbm3(vec3(cos(a) * 3.0, sin(a) * 3.0, uTime * 0.04 + r * 0.2));
   float g = 0.8 * exp(-(r - 1.0) * 3.0) + 0.3 * exp(-(r - 1.0) * 0.6) * rays + 0.05 * exp(-(r - 1.0) * 0.15);
-  gl_FragColor = vec4(uColor * g * 0.9 * uWeight, 1.0);
+  gl_FragColor = vec4(uColor * g * 0.55 * uWeight, 1.0);
 }`;
 
 const planetFrag = /* glsl */`
@@ -131,7 +131,7 @@ export class CloseupLayer {
     }));
     g.add(m);
     const cor = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
-      uniforms: { uColor: { value: new THREE.Vector3(...colour) }, uWeight: this.weight, uTime: this.time, uExtent: { value: 8 } },
+      uniforms: { uColor: { value: new THREE.Vector3(...colour) }, uWeight: this.weight, uTime: this.time, uExtent: { value: 8 }, uInner: { value: 1 } },
       vertexShader: coronaVert, fragmentShader: coronaFrag, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     }));
     cor.scale.setScalar(8);
@@ -152,9 +152,9 @@ export class CloseupLayer {
     if (star) {
       const col = tempToRGB(star.temp);
       const lum = col[0] * 0.3 + col[1] * 0.59 + col[2] * 0.11;
-      const c = col.map(v => Math.pow(v / lum, 1.25) * 0.75 + 0.08);
+      const c = col.map(v => Math.pow(v / lum, 1.7) * 0.75 + 0.04);
       const s = this.makeStar(c, star.cells || 1, star.id === 'proxima-centauri' ? 0.6 : star.cells ? 0.4 : 0.15);
-      if (star.oblate) s.scale.set(1, star.oblate, 1);
+      if (star.oblate) { s.scale.set(1, star.oblate, 1); s.children[1].material.uniforms.uInner.value = star.oblate; s.children[1].scale.set(8, 8 / star.oblate, 8); }
       this.root.add(s);
       if (star.binary) {
         const bc = tempToRGB(5260).map(v => v / 0.62 * 0.5 + 0.2);

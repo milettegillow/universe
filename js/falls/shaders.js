@@ -12,9 +12,10 @@ uniform vec3 uSun; uniform vec3 uSunCol; uniform float uSunSize; uniform vec3 uS
 uniform float uHs; uniform float uAtmo; uniform float uFogDen; uniform vec3 uFogCol;
 uniform float uCloudBase; uniform float uCloudTop; uniform float uCloudCover; uniform vec3 uCloudCol; uniform float uCloudScale;
 uniform vec3 uGroundA; uniform vec3 uGroundB; uniform vec3 uGroundC; uniform float uAmp; uniform float uScale;
-uniform float uSea; uniform vec3 uSeaCol;
+uniform float uSea; uniform vec3 uSeaCol; uniform float uMapSea; uniform float uVeil;
 uniform vec4 uFeat; uniform vec4 uFeat2; uniform vec4 uFeat3; uniform vec2 uOffset;
-uniform sampler2D uTex; uniform float uTexOn; uniform vec2 uLand;
+uniform sampler2D uTex; uniform float uTexOn; uniform vec2 uLand; uniform float uTexBias;
+uniform sampler2D uCloudTex; uniform float uCloudMapOn;
 uniform sampler2D uParentTex; uniform float uParentOn; uniform vec3 uParentDir; uniform float uParentAng; uniform float uParentRing; uniform vec3 uParentTint;
 uniform sampler2D uRingTex;
 uniform float uIce; uniform float uFloor;
@@ -166,7 +167,9 @@ float baseH(vec2 p){
   if (uFeat.z > 0.0){
     // a shore: land behind, sea ahead
     float s2 = p.y + 0.06 + (fbm2(p * 0.08) - fbm2(vec2(0.0))) * 10.0 + (fbm2(p * 0.9) - fbm2(vec2(0.0))) * 1.2 * smoothstep(0.0, 0.6, length(p));
-    h = mix(-0.03 - 0.04 * smoothstep(0.0, -4.0, s2), h + 0.004 + smoothstep(0.0, 6.0, s2) * uAmp * 0.6, smoothstep(-0.25, 0.25, s2)) ;
+    float hs = mix(-0.03 - 0.04 * smoothstep(0.0, -4.0, s2), h + 0.004 + smoothstep(0.0, 6.0, s2) * uAmp * 0.6, smoothstep(-0.25, 0.25, s2));
+    // the shore is local: far away it is land, and the real map decides
+    h = mix(h + 0.004 + uAmp * 0.3, hs, smoothstep(80.0, 40.0, length(p)));
   }
   if (uFeat3.x > 0.0){
     // a nitrogen glacier broken into slowly turning cells
@@ -191,8 +194,8 @@ vec3 groundNormal(vec2 p, float e){
   return normalize(vec3(h0 - groundHi(p + vec2(e, 0.0)), e, h0 - groundHi(p + vec2(0.0, e))));
 }
 
-vec3 mapCol(vec2 p){
-  // the real map, far away, around the landing site
+vec2 mapUV(vec2 p){
+  // lat/lon on the real map, around the landing site
   vec3 n = normalize(vec3(p.x / uR, 1.0, p.y / uR));
   float lat0 = uLand.x, lon0 = uLand.y;
   vec3 U = vec3(cos(lat0) * cos(lon0), sin(lat0), cos(lat0) * sin(lon0));
@@ -200,8 +203,9 @@ vec3 mapCol(vec2 p){
   vec3 N = cross(U, E);
   vec3 g = E * n.x + U * n.y - N * n.z;
   float lat = asin(clamp(g.y, -1.0, 1.0)), lon = atan(g.z, g.x);
-  return texture2D(uTex, vec2(0.5 + lon / (2.0 * PI), 0.5 + lat / PI)).rgb;
+  return vec2(0.5 + lon / (2.0 * PI), 0.5 + lat / PI);
 }
+vec3 mapCol(vec2 p){ return texture2D(uTex, mapUV(p), uTexBias).rgb; }
 
 vec3 albedo(vec2 p, float h, vec3 n, float t){
   vec2 q = p + uOffset;
@@ -269,6 +273,10 @@ vec3 shadeGround(vec3 ro, vec3 rd, float t, out float hgt){
   float h0 = baseH(p.xz);
   hgt = h0;
   bool sea = uSea > 0.5 && h0 < 0.0;
+  if (uMapSea > 0.5 && uTexOn > 0.5 && length(p.xz) > 60.0){
+    vec3 m = mapCol(p.xz);
+    sea = m.b > m.r * 1.5 && m.b > m.g * 1.15;
+  }
   vec3 n = groundNormal(p.xz, max(0.0004, t * 0.0025));
   float sunK = smoothstep(-0.12, 0.05, uSun.y);
   vec3 skyAmb = mix(uSkyHor, uSkyZen, 0.5) * min(uAtmo, 1.0);
@@ -280,7 +288,7 @@ vec3 shadeGround(vec3 ro, vec3 rd, float t, out float hgt){
     float fr = 0.02 + 0.98 * pow(1.0 - max(dot(-rd, nn), 0.0), 5.0);
     vec3 refl = sky(rf, 0.0);
     float sp = pow(max(dot(rf, uSun), 0.0), 700.0) * 40.0 + pow(max(dot(rf, uSun), 0.0), 60.0) * 0.6;
-    col = uSeaCol * (0.05 + 0.3 * sunK) + refl * fr + uSunCol * sp * sunK * (1.0 - uFeat2.y * 0.97);
+    col = uSeaCol * (0.05 + 0.3 * sunK) + refl * fr + uSunCol * sp * sunK * (1.0 - uFeat2.y * 0.97) * (1.0 - uVeil * smoothstep(5.0, 60.0, uAlt));
   } else {
     vec3 a = albedo(p.xz, h0, n, t);
     float dif = max(dot(n, uSun), 0.0);
@@ -368,6 +376,8 @@ void main(){
     float fog = 1.0 - exp(-t * den);
     vec3 fc = mix(uFogCol, sky(normalize(vec3(rd.x, 0.02, rd.z)), 0.0), 0.5) * smoothstep(-0.2, 0.08, uSun.y);
     col = mix(col, fc + uFogCol * 0.01, fog);
+    // a thick photochemical veil, seen from high up
+    col = mix(col, fc * 1.1 + uFogCol * 0.05, uVeil * smoothstep(15.0, 200.0, uAlt));
   } else {
     col = sky(rd, uAlt);
     float vis = smoothstep(-0.02, 0.02, rd.y) + step(70.0, uAlt);
@@ -377,8 +387,21 @@ void main(){
     col += sunDisc(rd, 1.0) * (1.0 - clamp(uFeat2.y * exp(-uAlt / uHs), 0.0, 0.98)) * smoothstep(-0.02, 0.0, rd.y + 0.02 * step(10.0, uAlt));
     col = mix(above * 0.0 + col, col, vis);
   }
-  vec4 cl = clouds(ro, rd, t > 0.0 ? t : 1e5);
-  col = col * (1.0 - cl.a) + cl.rgb;
+  // the cloud slab is flat, so only fly through it low down; from orbit, the real cloud map
+  float vw = smoothstep(45.0, 18.0, uAlt);
+  if (vw > 0.0){
+    vec4 cl = clouds(ro, rd, t > 0.0 ? t : 1e5);
+    col = col * (1.0 - cl.a * vw) + cl.rgb * vw;
+  }
+  if (vw < 1.0 && uCloudMapOn > 0.5 && t > 0.0){
+    vec3 hp = ro + rd * t;
+    float cm = texture2D(uCloudTex, mapUV(hp.xz)).r;
+    cm = smoothstep(0.08, 0.85, cm);
+    float sunK = smoothstep(-0.12, 0.08, uSun.y);
+    vec3 lit = uCloudCol * (uSunCol * (0.25 + 0.6 * sunK) + uSkyHor * 0.25);
+    float haze = 1.0 - exp(-t * uFogDen * exp(-3.0 / uHs));
+    col = mix(col, mix(lit, uFogCol * sunK, haze * 0.5), cm * 0.92 * (1.0 - vw));
+  }
   // inside a cloud deck or thick haze, everything greys out close by
   float inCloud = uCloudCover > 0.0 ? smoothstep(uCloudBase, uCloudBase + 0.6, uAlt) * smoothstep(uCloudTop, uCloudTop - 0.6, uAlt) : 0.0;
   col = mix(col, uCloudCol * (uSunCol * 0.55 + uSkyHor * 0.4) * (0.8 + 0.2 * rd.y), inCloud * 0.85 * uFeat3.z);
@@ -401,7 +424,7 @@ vec3 plumes(vec3 ro, vec3 rd, float tEnd){
   // Io: a few great umbrella plumes. Triton: thin dark geysers with wind-blown tops.
   for (int i = 0; i < 4; i++){
     float fi = float(i);
-    vec2 c = (vec2(hash11(fi * 3.7), hash11(fi * 9.1)) - 0.5) * vec2(uFeat2.y > 0.0 ? 900.0 : 40.0, uFeat2.y > 0.0 ? 900.0 : 40.0) + vec2(0.0, uFeat2.y > 0.0 ? -400.0 : -14.0);
+    vec2 c = (vec2(hash11(fi * 3.7), hash11(fi * 9.1)) - 0.5) * vec2(uFeat2.y > 0.0 ? 900.0 : 70.0, uFeat2.y > 0.0 ? 900.0 : 30.0) + vec2(0.0, uFeat2.y > 0.0 ? -400.0 : -38.0);
     float H = uFeat2.y > 0.0 ? 300.0 * (0.6 + 0.4 * hash11(fi)) : 8.0;
     float base = -curv(c);
     // sample a few points along the ray near this column
@@ -420,12 +443,12 @@ vec3 plumes(vec3 ro, vec3 rd, float tEnd){
       acc += vec3(0.85, 0.8, 0.62) * den * den * 0.22 * uFeat2.y;
     } else {
       // a dark column, then a long trail carried off by the wind at the top
-      float top = smoothstep(0.82, 0.98, hf);
-      vec2 drift = vec2(1.0, 0.25) * max(0.0, y - H * 0.85) * 4.0;
+      float top = smoothstep(0.75, 1.0, hf);
+      vec2 drift = vec2(1.0, 0.25) * max(0.0, y - H * 0.7) * 2.5;
       float rr = length(p.xz - c - drift * top);
-      float width = 0.18 + 0.25 * hf + 1.4 * top;
+      float width = 0.45 + 0.6 * hf + 2.2 * top;
       den = exp(-rr * rr / (width * width)) * smoothstep(1.05, 0.9, hf) * (0.35 + 0.8 * fbm(vec3(p.xz * 1.5, y * 0.4 - uTime * 0.15)));
-      acc += vec3(0.16, 0.14, 0.14) * den * 0.5 * uFeat2.z - vec3(0.02) * den * uFeat2.z;
+      acc += vec3(0.2, 0.18, 0.18) * den * 0.3 * uFeat2.z;
     }
   }
   return acc;

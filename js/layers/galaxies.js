@@ -100,7 +100,7 @@ export class GalaxiesLayer {
     // Andromeda: bigger, golden bulge, a ring of star formation
     const m31 = spiralGroup({ scale: 0.001, seed: 31, radius: 105, scaleLen: 22, thick: 0.7, pitch: 9, r0: 22, armWidth: 3.6, ring: 33,
       arms: [[0.2, 0.75], [0.2 + Math.PI, 0.75]], barLen: 12, bulge: 9, starSize: 0.09, nDisc: 110000, nBar: 6000, nBulge: 34000,
-      nDust: 26000, nNeb: 1100, nHaze: 2200, coreGold: 1.3, gain: 1.1 }, this.u);
+      nDust: 26000, nNeb: 1100, nHaze: 2200, coreGold: 1.3, gain: 2.0 }, this.u);
     m31.position.set(...ANDROMEDA.pos);
     m31.quaternion.copy(lookFrom(ANDROMEDA.pos, 77, 0.6));
     this.root.add(m31);

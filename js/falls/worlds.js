@@ -36,7 +36,7 @@ export const WORLDS = {
     clouds: { base: 1.4, top: 3.6, cover: 0.5, col: [1, 1, 1], scale: 2.6, dens: 5, fog: 1 },
     ground: [[0.07, 0.1, 0.04], [0.16, 0.14, 0.08], [0.6, 0.53, 0.4]], amp: 0.22, scale: 3.5, shore: 1,
     sea: 1, seaCol: [0.01, 0.04, 0.06],
-    tex: 'earth', land: [0.85, -0.05],
+    tex: 'earth', land: [0.85, -0.05], cloudMap: 'earth-clouds', mapSea: 1,
   },
   moon: {
     T: 'D', start: 380, alts: [100, EYE, EYE],
@@ -112,7 +112,7 @@ export const WORLDS = {
     sky: [[0.1, 0.055, 0.025], [0.2, 0.11, 0.045]], hs: 60, atmo: 1, fogDen: 0.04, fogCol: [0.17, 0.095, 0.04], skyBoost: 40, yaw: 0.9,
     ground: [[0.17, 0.1, 0.05], [0.27, 0.16, 0.08], [0.1, 0.07, 0.05]], amp: 0.3, scale: 5, shore: 1,
     sea: 1, seaCol: [0.008, 0.006, 0.004],
-    tex: 'titan', texTint: [1.0, 0.62, 0.32], land: [1.36, -1.9],
+    tex: 'titan', texTint: [1.0, 0.62, 0.32], land: [-0.17, 0.5], texBias: 2, veil: 0.8,
   },
   uranus: {
     T: 'B', start: 5600, alts: [10, -300, -3000],
