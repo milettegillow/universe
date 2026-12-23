@@ -1,0 +1,79 @@
+// Pointer, wheel, pinch and keyboard input. Tells drags apart from clicks.
+export class Input {
+  constructor(el, handlers) {
+    this.el = el; this.h = handlers;
+    this.pointers = new Map();
+    this.hover = null;
+    this.touch = false;
+    this.pinchDist = 0;
+    el.addEventListener('wheel', e => this.onWheel(e), { passive: false });
+    el.addEventListener('pointerdown', e => this.onDown(e));
+    window.addEventListener('pointermove', e => this.onMove(e));
+    window.addEventListener('pointerup', e => this.onUp(e));
+    window.addEventListener('pointercancel', e => this.onUp(e, true));
+    el.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') { this.hover = null; this.h.hover(null); } });
+    // stop the page itself from zooming or scrolling
+    for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(ev, e => e.preventDefault(), { passive: false });
+    document.addEventListener('touchmove', e => { if (e.target === el || e.touches.length > 1) e.preventDefault(); }, { passive: false });
+    document.addEventListener('dblclick', e => e.preventDefault());
+    window.addEventListener('keydown', e => {
+      if (e.ctrlKey && ['+', '-', '=', '0'].includes(e.key)) e.preventDefault();
+      this.h.key(e);
+    });
+    el.addEventListener('contextmenu', e => e.preventDefault());
+  }
+
+  onWheel(e) {
+    e.preventDefault();
+    let dy = e.deltaY;
+    if (e.deltaMode === 1) dy *= 16; else if (e.deltaMode === 2) dy *= 400;
+    // trackpad pinch arrives as ctrl+wheel
+    const k = e.ctrlKey ? 0.012 : 0.0022;
+    dy = Math.max(-240, Math.min(240, dy));
+    this.h.zoom(dy * k, 'wheel');
+  }
+
+  onDown(e) {
+    this.touch = e.pointerType === 'touch';
+    this.el.setPointerCapture?.(e.pointerId);
+    this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, t: performance.now(), moved: 0 });
+    if (this.pointers.size === 2) {
+      const [a, b] = [...this.pointers.values()];
+      this.pinchDist = Math.hypot(a.x - b.x, a.y - b.y);
+      for (const p of this.pointers.values()) p.moved = 99;
+    }
+    this.h.start();
+  }
+
+  onMove(e) {
+    const p = this.pointers.get(e.pointerId);
+    if (!p) {
+      if (e.pointerType === 'mouse' && e.target === this.el) { this.hover = [e.clientX, e.clientY]; this.h.hover(this.hover); }
+      return;
+    }
+    const dx = e.clientX - p.x, dy = e.clientY - p.y;
+    p.x = e.clientX; p.y = e.clientY;
+    p.moved = Math.max(p.moved, Math.hypot(p.x - p.sx, p.y - p.sy));
+    if (this.pointers.size >= 2) {
+      const [a, b] = [...this.pointers.values()];
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (this.pinchDist > 0 && d > 0) this.h.zoom(-Math.log(d / this.pinchDist) * 2.6, 'pinch');
+      this.pinchDist = d;
+      return;
+    }
+    if (p.moved > 6) {
+      this.el.classList.add('dragging');
+      this.h.drag(dx, dy);
+    }
+    if (e.pointerType === 'mouse') { this.hover = [e.clientX, e.clientY]; this.h.hover(this.hover); }
+  }
+
+  onUp(e, cancel) {
+    const p = this.pointers.get(e.pointerId);
+    if (!p) return;
+    this.pointers.delete(e.pointerId);
+    if (this.pointers.size < 2) this.pinchDist = 0;
+    this.el.classList.remove('dragging');
+    if (!cancel && p.moved < 8 && performance.now() - p.t < 600 && this.pointers.size === 0) this.h.click(e.clientX, e.clientY, e.pointerType);
+  }
+}

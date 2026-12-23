@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Universe</title>
+<meta name="description" content="From your front door to the edge of everything">
+<meta name="theme-color" content="#050403">
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<link rel="canonical" href="https://universe.milettegillow.com/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://universe.milettegillow.com/">
+<meta property="og:title" content="Universe">
+<meta property="og:description" content="From your front door to the edge of everything">
+<meta property="og:image" content="https://universe.milettegillow.com/assets/preview.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Universe">
+<meta name="twitter:description" content="From your front door to the edge of everything">
+<meta name="twitter:image" content="https://universe.milettegillow.com/assets/preview.jpg">
+<link rel="preload" href="/assets/fonts/playfair-display-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<canvas id="scene" aria-label="An explorable model of the universe"></canvas>
+<div id="shade" aria-hidden="true"></div>
+
+<div id="opening" aria-live="polite">
+  <h1 id="title">Universe</h1>
+  <p id="hint">Scroll to leave home</p>
+</div>
+
+<div id="hover" aria-hidden="true"></div>
+
+<div id="lower">
+  <div id="block" aria-live="polite"></div>
+  <p id="distance"></p>
+</div>
+
+<button id="close" type="button" aria-label="Back">&times;</button>
+<button id="life" type="button">Life on other planets?</button>
+
+<div id="overlay" role="dialog" aria-modal="true" aria-label="Life on other planets" hidden>
+  <button id="overlay-close" type="button" aria-label="Close">&times;</button>
+  <ul id="life-list"></ul>
+  <a id="credits-link" href="/credits.html">Credits</a>
+</div>
+
+<p id="nogl" hidden>Universe needs a browser with 3D graphics turned on.</p>
+
+<script type="module" src="/js/main.js"></script>
+</body>
+</html>
