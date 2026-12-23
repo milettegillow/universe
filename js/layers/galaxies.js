@@ -206,7 +206,7 @@ export class GalaxiesLayer {
 
   update(frame) {
     this.root.position.set(-frame.pos.x, -frame.pos.y, -frame.pos.z);
-    this.u.uNear.value = frame.dist * 0.06;
+    this.u.uNear.value = Math.max(frame.dist * 0.06, 0.015);
   }
 
   setCamera(frame, aspect, fov, h) {

@@ -244,7 +244,7 @@ function start() {
     const mode = ctl.mode;
     ui.setClose(mode === 'focus' || mode === 'fall' || (mode === 'flight' && ctl.flight?.to.kind === 'focus'));
     ui.setLife(started && !ui.overlayOpen && mode !== 'fall');
-    if (ext.fall && mode === 'fall') { ext.fall.updateText(ui); ui.setDistance(null, false); return; }
+    if (mode === 'fall') { ui.setDistance(null, false); if (ext.bh?.fall) ext.bh.fallText(ui); else ext.fall?.updateText(ui); return; }
     if (mode === 'roam') {
       ui.setDistance(formatDistance(Math.pow(10, f.L)), started);
       const k = scaleKey(ctl.roam.L);
@@ -290,6 +290,7 @@ function start() {
 
     const f = ctl.update(dt);
     if (ext.fall) ext.fall.update(dt, f);
+    if (ext.bh) ext.bh.update(dt);
     layers.solar.advance(dt, f.rate);
     app.dim += (app.dimTarget - app.dim) * (1 - Math.exp(-dt * 4));
 

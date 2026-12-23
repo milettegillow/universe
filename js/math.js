@@ -69,8 +69,9 @@ export function formatDistance(m) {
 }
 
 // One minute at radius r (in Schwarzschild radii) for a static observer, expressed at home
-export function formatDilation(r) {
-  const f = 1 / Math.sqrt(Math.max(1e-12, 1 - 1 / r));
+// r in Schwarzschild radii; x = r - 1, when known more precisely than r itself
+export function formatDilation(r, x = r - 1) {
+  const f = Math.sqrt((1 + x) / Math.max(1e-30, x));
   const min = f;
   let t;
   if (min < 60) t = `${nice(min)} ${unit(min, 'minute', 'minutes')}`;

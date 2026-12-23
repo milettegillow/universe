@@ -25,7 +25,7 @@ export class GalaxyLayer {
 
   update(frame) {
     this.root.position.set(-frame.pos.x, -frame.pos.y, -frame.pos.z);
-    this.u.uNear.value = frame.dist * 0.08;
+    this.u.uNear.value = Math.max(frame.dist * 0.08, 0.25);
   }
 
   setCamera(frame, aspect, fov, h) {
