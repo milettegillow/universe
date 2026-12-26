@@ -54,13 +54,74 @@ function start() {
   const app = { renderer, post, layers, ctl, ui, ext, quality: 1, W: 1, H: 1, fov: 50, aspect: 1, time: 0 };
   window.__universe = app;
 
-  // opening view: Earth, close, lit from the side
+  // opening view: Earth, close, lit from the side, with the Moon set beside it (see composeOpening)
   layers.solar.update({ pos: new THREE.Vector3(), wake: 0 });
   {
     const e = layers.solar.posOf('earth');
     const off = e.clone().negate().normalize().applyAxisAngle(new THREE.Vector3(0, 1, 0), 1.75);
     const a = anglesFrom(off);
     ctl.roam.yaw = a.yaw; ctl.roam.pitch = 0.2; ctl.roam.L = 7.42;
+  }
+  const moonPhase0 = layers.solar.bodies.get('moon').data.phase0 || 0;
+
+  // Earth stays the hero; the Moon is placed in its orbit so it sits off to one side, fully in frame,
+  // clear of Earth, the title and the hint, on any date and at any screen size. Its motion from there is unchanged.
+  function composeOpening() {
+    const solar = layers.solar;
+    const moon = solar.bodies.get('moon'), b = moon.data;
+    b.phase0 = moonPhase0;
+    solar.update({ pos: new THREE.Vector3(), wake: 0 });
+    const e = solar.posOf('earth');
+    const off = e.clone().negate().normalize().applyAxisAngle(new THREE.Vector3(0, 1, 0), 1.75);
+    const a = anglesFrom(off);
+    const W = innerWidth, H = innerHeight, portrait = H > W * 1.05;
+    const cam = new THREE.PerspectiveCamera(app.fov, app.aspect, 0.01, 5000);
+    const th = Math.tan(app.fov * Math.PI / 360);
+    const place = pitch => {
+      cam.position.copy(offsetFrom(a.yaw, pitch)).multiplyScalar(ctl.layerDist(7.42, 'solar') * ctl.viewScale).add(e);
+      cam.up.set(0, 1, 0); cam.lookAt(e); cam.updateMatrixWorld(); cam.updateProjectionMatrix();
+    };
+    const proj = (p, R) => {
+      const depth = -p.clone().applyMatrix4(cam.matrixWorldInverse).z;
+      if (depth <= 0) return null;
+      const n = p.clone().project(cam);
+      return { x: (n.x * 0.5 + 0.5) * W, y: (-n.y * 0.5 + 0.5) * H, r: R / (depth * th) * H * 0.5, depth };
+    };
+    const rects = ['title', 'hint'].map(id => document.getElementById(id).getBoundingClientRect());
+    const hitsRect = (m, q) => {
+      const cx = Math.max(q.left - 14, Math.min(m.x, q.right + 14)), cy = Math.max(q.top - 14, Math.min(m.y, q.bottom + 14));
+      return Math.hypot(m.x - cx, m.y - cy) < m.r;
+    };
+    const target = portrait ? { x: 0.72 * W, y: 0.2 * H } : { x: 0.8 * W, y: 0.3 * H };
+    const days = solar.simDays, p = new THREE.Vector3();
+    let best = null;
+    // look down a little more if need be, so the Moon's orbit opens out beside Earth
+    for (let pitch = 0.2; pitch <= 0.97; pitch += 0.04) {
+    place(pitch);
+    const E = proj(e, solar.bodies.get('earth').R);
+    for (let deg = 0; deg < 360; deg += 1) {
+      b.phase0 = deg - 360 * days / b.P;
+      solar.orbitPos(b, days, p);
+      const m = proj(p, moon.R);
+      if (!m || m.r < 14) continue;
+      // fully in frame, away from the corners where the x and the button live
+      const pad = m.r + 18;
+      if (m.x < pad || m.x > W - pad || m.y < pad + 70 || m.y > H - pad - 80) continue;
+      if (Math.hypot(m.x - E.x, m.y - E.y) < E.r + m.r + Math.max(26, E.r * 0.3)) continue;
+      if (rects.some(q => hitsRect(m, q))) continue;
+      // prefer a Moon that is well lit, as it is from home
+      const toSun = p.clone().negate().normalize(), toCam = cam.position.clone().sub(p).normalize();
+      const lit = (1 + toSun.dot(toCam)) / 2;
+      const score = Math.hypot(m.x - target.x, m.y - target.y) / Math.min(W, H) + Math.max(0, 0.5 - lit) * 1.5 + (pitch - 0.2) * 0.6
+        + Math.max(0, m.r - E.r * 0.28) / E.r * 5;
+      if (!best || score < best.score) best = { deg, score, m, lit, pitch };
+    }
+    }
+    b.phase0 = best ? best.deg - 360 * days / b.P : moonPhase0;
+    Object.assign(ctl.roam, { yaw: a.yaw, pitch: best ? best.pitch : 0.2, L: 7.42, vL: 0, vyaw: 0, vpitch: 0 });
+    ctl.openTilt = best ? best.pitch : null;
+    solar.update({ pos: new THREE.Vector3(), wake: 0 });
+    app.openingMoon = best;
   }
 
   // ---- size and quality ---------------------------------------------------------------
@@ -107,6 +168,15 @@ function start() {
     start: () => firstInput(),
     // a scroll that began before the last click is leftover momentum
     wheelGate: start => start >= ignoreBefore,
+    // zooming in over a planet or moon takes you there, decided once as the gesture begins
+    gesture: g => {
+      if (g.dir >= 0 || ui.overlayOpen) return;
+      if (!(ctl.mode === 'roam' || (ctl.mode === 'focus' && ctl.focus?.auto))) return;
+      const hit = zoomTarget(g.x, g.y, g.touch);
+      if (!hit || hit.id === ctl.selectedId) return;
+      firstInput();
+      ctl.zoomTo(hit.id);
+    },
     zoom: (v) => { firstInput(); ctl.input('zoom', v); },
     drag: (dx, dy) => { firstInput(); ctl.input('drag', [dx, dy]); },
     hover: p => { hoverAt = p; },
@@ -179,7 +249,7 @@ function start() {
           if (camLocal.distanceTo(parent) > 40) continue;
         }
         const p = proj(layers.solar, t.pos, t.R);
-        if (p) out.push({ id: t.id, ...p, pri: t.kind === 'moon' ? 1.1 : 1 });
+        if (p) out.push({ id: t.id, ...p, pri: t.kind === 'moon' ? 1.1 : 1, kind: t.kind });
       }
     }
     if (lw('stars') > 0.5 && L > 13.5) {
@@ -219,6 +289,22 @@ function start() {
   }
 
   app.candidates = candidates;
+
+  // planets and moons big enough to aim at (the Moon whenever it is beside Earth); nearest centre relative to size wins
+  function zoomTarget(x, y, touch) {
+    let best = null, bestScore = Infinity;
+    for (const c of candidates()) {
+      if (c.kind !== 'planet' && c.kind !== 'moon') continue;
+      if (c.rpx < 10 && c.id !== 'moon') continue;
+      const r = touch ? Math.max(c.rpx * 1.35, 44) : Math.max(c.rpx * 1.12, 22);
+      const d = Math.hypot(c.x - x, c.y - y);
+      if (d > r) continue;
+      const score = d / r;
+      if (score < bestScore) { bestScore = score; best = c; }
+    }
+    return best;
+  }
+  app.zoomTarget = zoomTarget;
 
   // ---- warm light: on hover, and one slow breath after arriving somewhere you can fall into ----------
   const glowV = new Map(), glowOut = new Map();
@@ -266,6 +352,12 @@ function start() {
     const t = ctl.targets.get(atId);
     if (t.tex) bump(t.tex, 20);
     ctl.jumpTo(atId);
+  }
+
+  if (!started) {
+    composeOpening();
+    addEventListener('resize', () => { if (!started) composeOpening(); });
+    document.fonts?.ready.then(() => { if (!started) composeOpening(); });
   }
 
   // ---- text --------------------------------------------------------------------------------

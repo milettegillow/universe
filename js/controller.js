@@ -307,13 +307,14 @@ export class Controller {
 
   startFlight(from, to, opts = {}) {
     const La = this.sourceL(from), Lb = this.sourceL(to);
-    let Lp = Math.max(La, Lb, this.separationL(from, to));
+    // led by a gesture: glide straight in, never pulling out first
+    let Lp = opts.led ? Math.max(La, Lb) : Math.max(La, Lb, this.separationL(from, to));
     const total = (Lp - La) + (Lp - Lb);
     // within the solar system, flights are short
     const local = this.sourceSolar(from) && this.sourceSolar(to);
-    const dur = opts.duration ?? (local ? clamp(2.5 + total * 0.12, 2.5, 3.5) : clamp(3.4 + total * 0.22, 4, 7));
+    const dur = opts.duration ?? (opts.led ? 2.2 : local ? clamp(2.5 + total * 0.12, 2.5, 3.5) : clamp(3.4 + total * 0.22, 4, 7));
     this.flight = { from, to, La, Lb, Lp, t: 0, dur, h: total > 0.01 ? clamp((Lp - La) / total, 0.22, 0.78) : 0.5, onDone: opts.onDone, reduced: this.reducedMotion,
-      speed: 1, hurry: 0, out: 0 };
+      speed: opts.led ? 0.6 : 1, hurry: 0, out: 0, led: !!opts.led, cam0: opts.cam0 };
     if (this.reducedMotion) this.flight.dur = 1.2;
     this.mode = 'flight';
     this.emit('flight', to);
@@ -327,9 +328,12 @@ export class Controller {
       return this.sourceFrame(u < 0.5 ? fl.from : fl.to, f);
     }
     const ue = u;
-    const L = ue < fl.h ? lerp(fl.La, fl.Lp, easeInOut(ue / fl.h)) : lerp(fl.Lp, fl.Lb, easeInOut((ue - fl.h) / (1 - fl.h)));
-    const s = smoothstep(0.18, 0.82, ue);
+    let L = ue < fl.h ? lerp(fl.La, fl.Lp, easeInOut(ue / fl.h)) : lerp(fl.Lp, fl.Lb, easeInOut((ue - fl.h) / (1 - fl.h)));
+    let s = smoothstep(0.18, 0.82, ue);
     const A = this.sourceFrame(fl.from, this._a), B = this.sourceFrame(fl.to, this._b);
+    // a gesture-led glide: the camera travels in a straight line to where it will end, so the body
+    // slides to the centre as it grows and whatever was in the way drifts aside
+    if (fl.led) return this.ledFrame(f, fl, ue, A, B);
     const yaw = lerpAngle(A.yaw, B.yaw, smoothstep(0.1, 0.9, ue)), pitch = lerp(A.pitch, B.pitch, smoothstep(0.1, 0.9, ue));
     const ca = {}, cb = {};
     for (const k of LAYERS) { ca[k] = this.sourceCentre(fl.from, L, k); cb[k] = this.sourceCentre(fl.to, L, k); }
@@ -338,6 +342,27 @@ export class Controller {
     const wB = smoothstep(Math.max(0.55, 1 - (1 - fl.h) * 0.9), 1.0, ue);
     blendFrames(this._d, mid, A, wA);
     blendFrames(f, this._d, B, wB);
+    this.fade = 0;
+    return f;
+  }
+
+  // led by a gesture: travel straight along the pointer's ray, turning onto the body early,
+  // so that it glides to the centre as it grows
+  ledFrame(f, fl, u, A, B) {
+    const kp = smoothstep(0, 1, u);
+    const kv = 1 - Math.pow(1 - smoothstep(0, 1, Math.min(1, u * 1.15)), 1.8);
+    const camB = B.layers.solar.pos.clone().addScaledVector(offsetFrom(B.yaw, B.pitch), B.layers.solar.dist);
+    const cam = fl.cam0.clone().lerp(camB, kp);
+    const centre = A.layers.solar.pos.clone().lerp(B.layers.solar.pos, kv);
+    const rel = cam.clone().sub(centre);
+    const dist = Math.max(1e-4, rel.length());
+    const { yaw, pitch } = anglesFrom(rel);
+    const L = SOLAR_CURVE.inv(Math.log10(dist / this.viewScale));
+    const ca = {}, cb = {};
+    for (const k of LAYERS) { ca[k] = this.sourceCentre(fl.from, L, k); cb[k] = this.sourceCentre(fl.to, L, k); }
+    const mid = this.overview(this._c, L, yaw, pitch, k => k === 'solar' ? centre.clone() : ca[k].clone().lerp(cb[k], kv));
+    mid.layers.solar.dist = dist;
+    blendFrames(f, mid, B, smoothstep(0.8, 1.0, u));
     this.fade = 0;
     return f;
   }
@@ -353,8 +378,15 @@ export class Controller {
     this.focus = null;
     const fs = this.defaultFocus(t);
     fs.life = !!opts.life;
+    let cam0 = null;
+    if (opts.led) {
+      // arrive looking back along the ray from where we are now
+      const fr = this.frame;
+      cam0 = fr.layers.solar.pos.clone().addScaledVector(offsetFrom(fr.yaw, fr.pitch), fr.layers.solar.dist);
+      ({ yaw: fs.yaw, pitch: fs.pitch } = anglesFrom(cam0.clone().sub(this.solarPos(t.id))));
+    }
     this.selectedAt = performance.now();
-    this.startFlight(from, this.sourceFocus(fs), { onDone: () => { this.mode = 'focus'; this.focus = fs; this.arrived(fs); this.emit('arrive', t, fs); } });
+    this.startFlight(from, this.sourceFocus(fs), { led: !!opts.led, cam0, onDone: () => { this.mode = 'focus'; this.focus = fs; this.arrived(fs); this.emit('arrive', t, fs); } });
   }
 
   // the moment a body is reached: let gravity take hold, gently
@@ -431,7 +463,7 @@ export class Controller {
         const fs = fl.to.fs;
         if (kind === 'zoom') {
           fs.zoomed = true;
-          if (v < 0) { fl.hurry += -v; fl.out = 0; fs.vD += v * 2.2 * this.inGain(fs.t); }
+          if (v < 0) { fl.hurry += -v; fl.out = 0; fs.vD += v * 2.2 * this.inGain(fs.t); fs.touched = true; }
           else {
             fl.out += v;
             if (fl.out > 0.32) this.interruptFlight(fl.out);
@@ -465,6 +497,16 @@ export class Controller {
       if (r.L > LMAX) { r.L = LMAX + (r.L - LMAX) * 0.6; r.vL *= 0.3; }
       r.yaw = wrapAngle(r.yaw + r.vyaw * dt); r.vyaw *= Math.exp(-dt * 3.5);
       r.pitch = clamp(r.pitch + r.vpitch * dt, -1.35, 1.35); r.vpitch *= Math.exp(-dt * 3.5);
+      // the opening tilts down to frame the Moon; leaving home, ease back to the usual low view
+      if (this.openTilt != null) {
+        if (this.lastDrag) this.openTilt = null;
+        else {
+          const k = smoothstep(7.6, 8.8, r.L);
+          r.pitch += (0.2 - this.openTilt) * (k - (this.openK ?? 0));
+          this.openK = k;
+          if (k >= 1) this.openTilt = null;
+        }
+      }
       // a slow, cinematic drift toward a view that shows each scale well, never while the user is steering
       if (performance.now() - (this.lastDrag || -1e9) > 4000) {
         const w = smoothstep(18.8, 20.2, r.L);
@@ -511,7 +553,8 @@ export class Controller {
       const fl = this.flight;
       // a scroll inwards hurries the flight along
       fl.hurry *= Math.exp(-dt * 2.5);
-      const want = 1 + Math.min(1.6, fl.hurry * 2.5);
+      // led by a gesture, the fingers set the pace; left alone it still settles, gently
+      const want = fl.led ? 0.5 + Math.min(3.2, fl.hurry * 4) : 1 + Math.min(1.6, fl.hurry * 2.5);
       fl.speed += (want - fl.speed) * (1 - Math.exp(-dt * 5));
       fl.out *= Math.exp(-dt * 1.5);
       fl.t += dt * fl.speed;
@@ -536,9 +579,21 @@ export class Controller {
   inGain(t) { return t.group === 'bh' ? 2.35 : this.canFall(t) ? 1.8 : 1; }
 
   // closest to home in roam: Earth is selected from exactly this view, so the next scroll falls in
-  selectEarth() {
+  // zoom in on whatever is pointed at: a planet or moon is selected as part of the same gesture
+  zoomTo(id) {
+    if (id === this.selectedId) return;
+    if (id === 'earth' && this.mode === 'roam' && this.canSelectEarthHere()) { this.selectEarth(Math.max(LMIN, this.roam.L)); return; }
+    this.flyTo(id, { led: true });
+  }
+  canSelectEarthHere() {
     const r = this.roam, t = this.targets.get('earth');
-    const L = LMIN;
+    if (this.settle || r.L > 9.2) return false;
+    const dRoam = Math.pow(10, SOLAR_CURVE.at(Math.max(LMIN, r.L))) * this.viewScale;
+    const d0 = t.R + (dRoam - t.R) / this.viewScale;
+    return Math.log(d0) < Math.log(RANGES.solar(t)[1] * t.R) - 0.15;
+  }
+  selectEarth(L = LMIN) {
+    const r = this.roam, t = this.targets.get('earth');
     const dRoam = Math.pow(10, SOLAR_CURVE.at(L)) * this.viewScale;
     const d0 = t.R + (dRoam - t.R) / this.viewScale;
     const fs = this.defaultFocus(t);

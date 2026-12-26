@@ -34,10 +34,13 @@ export class Input {
     const k = e.ctrlKey ? 0.012 : 0.0022;
     dy = Math.max(-240, Math.min(240, dy));
     const now = performance.now();
-    if (now - this.lastWheel >= 150) this.gestureStart = now;
+    const fresh = now - this.lastWheel >= 150;
+    if (fresh) this.gestureStart = now;
     this.lastWheel = now;
     // momentum from a gesture that began before the last selection is ignored
     if (this.h.wheelGate && !this.h.wheelGate(this.gestureStart)) return;
+    // each gesture says once where it began and which way it went
+    if (fresh && dy !== 0) this.h.gesture?.({ x: e.clientX, y: e.clientY, dir: Math.sign(dy), touch: false });
     this.pendingWheel += dy * k;
   }
 
@@ -59,6 +62,7 @@ export class Input {
     if (this.pointers.size === 2) {
       const [a, b] = [...this.pointers.values()];
       this.pinchDist = Math.hypot(a.x - b.x, a.y - b.y);
+      this.pinchFresh = true;
       for (const p of this.pointers.values()) p.moved = 99;
     }
     this.h.start();
@@ -76,7 +80,15 @@ export class Input {
     if (this.pointers.size >= 2) {
       const [a, b] = [...this.pointers.values()];
       const d = Math.hypot(a.x - b.x, a.y - b.y);
-      if (this.pinchDist > 0 && d > 0) this.h.zoom(-Math.log(d / this.pinchDist) * 2.6, 'pinch');
+      if (this.pinchDist > 0 && d > 0) {
+        const v = -Math.log(d / this.pinchDist) * 2.6;
+        // the pinch's direction is known at its first real movement; its midpoint says what it is over
+        if (this.pinchFresh && Math.abs(v) > 0.004) {
+          this.pinchFresh = false;
+          this.h.gesture?.({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, dir: Math.sign(v), touch: true });
+        }
+        this.h.zoom(v, 'pinch');
+      }
       this.pinchDist = d;
       return;
     }
