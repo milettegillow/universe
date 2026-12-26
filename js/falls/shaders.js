@@ -56,7 +56,7 @@ float minAlt(vec3 ro, vec3 rd, float R){
 vec3 sunDisc(vec3 rd, float k){
   float d = dot(rd, uSun);
   float a = acos(clamp(d, -1.0, 1.0));
-  float disc = smoothstep(uSunSize * 1.05, uSunSize * 0.9, a);
+  float disc = (1.0 - smoothstep(uSunSize * 0.9, uSunSize * 1.05, a));
   return uSunCol * (disc * 60.0 * k + exp(-a / (uSunSize * 3.0)) * 1.2 * k);
 }
 
@@ -79,10 +79,10 @@ vec4 parent(vec3 rd){
       float lon = atan(dot(n, u), dot(n, -w)) + uTime * 0.004;
       vec3 tex = texture2D(uParentTex, vec2(0.5 + lon / (2.0 * PI), 0.5 + lat / PI)).rgb * uParentTint;
       vec3 Ls = normalize(mix(uSun, -uParentDir + vec3(0.0, 0.0, 0.2), 1.0 - smoothstep(-0.1, 0.12, uSun.y)));
-      float lit = max(0.0, dot(n, Ls)) * 0.95 + 0.012;
+      float lit = clamp(dot(n, Ls), 0.0, 1.0) * 0.95 + 0.012;
       float limb = 0.75 + 0.25 * sqrt(1.0 - r2);
       col = tex * lit * limb * 1.6;
-      a = smoothstep(1.0, 0.985, r2);
+      a = (1.0 - smoothstep(0.985, 1.0, r2));
     }
   }
   // the rings, seen almost edge on from a moon in the ring plane
@@ -113,7 +113,7 @@ vec3 sky(vec3 rd, float alt){
   float thin = exp(-max(alt, 0.0) / uHs);
   float up = clamp(rd.y, -0.2, 1.0);
   vec3 c = mix(uSkyHor, uSkyZen, pow(max(up, 0.0), 0.45));
-  float sd = max(dot(rd, uSun), 0.0);
+  float sd = clamp(dot(rd, uSun), 0.0, 1.0);
   c += uSunCol * uSkyHor * (pow(sd, 6.0) * 0.6 + pow(sd, 40.0) * 0.8);
   float sunUp = smoothstep(-0.25, 0.1, uSun.y);
   c *= mix(0.03, 1.0, sunUp);
@@ -149,7 +149,7 @@ float delta(vec2 p){
   vec2 q = p - vec2(0.0, 6.0);
   float r = length(q);
   float a = atan(q.x, -q.y);
-  float fan = smoothstep(7.5, 4.5, r) * smoothstep(1.3, 0.6, abs(a));
+  float fan = (1.0 - smoothstep(4.5, 7.5, r)) * (1.0 - smoothstep(0.6, 1.3, abs(a)));
   float w = fbm2(p * 0.35) * 3.0;
   float ch = exp(-pow(sin(a * 34.0 + w + r * 0.6) * 2.2, 2.0));
   float ch2 = exp(-pow(sin(a * 90.0 + w * 2.3 - r * 2.0) * 2.6, 2.0)) * 0.5;
@@ -167,15 +167,15 @@ float baseH(vec2 p){
   if (uFeat.z > 0.0){
     // a shore: land behind, sea ahead
     float s2 = p.y + 0.06 + (fbm2(p * 0.08) - fbm2(vec2(0.0))) * 10.0 + (fbm2(p * 0.9) - fbm2(vec2(0.0))) * 1.2 * smoothstep(0.0, 0.6, length(p));
-    float hs = mix(-0.03 - 0.04 * smoothstep(0.0, -4.0, s2), h + 0.004 + smoothstep(0.0, 6.0, s2) * uAmp * 0.6, smoothstep(-0.25, 0.25, s2));
+    float hs = mix(-0.03 - 0.04 * (1.0 - smoothstep(-4.0, 0.0, s2)), h + 0.004 + smoothstep(0.0, 6.0, s2) * uAmp * 0.6, smoothstep(-0.25, 0.25, s2));
     // the shore is local: far away it is land, and the real map decides
-    h = mix(h + 0.004 + uAmp * 0.3, hs, smoothstep(80.0, 40.0, length(p)));
+    h = mix(h + 0.004 + uAmp * 0.3, hs, (1.0 - smoothstep(40.0, 80.0, length(p))));
   }
   if (uFeat3.x > 0.0){
     // a nitrogen glacier broken into slowly turning cells
     vec2 v = voronoi2(p * 0.18);
     vec2 v2 = voronoi2(p * 2.2);
-    h = mix(h, -0.02 - smoothstep(0.1, 0.0, v.y - v.x) * 0.08 - smoothstep(0.12, 0.0, v2.x) * 0.006, uFeat3.x * smoothstep(30.0, 10.0, length(p)));
+    h = mix(h, -0.02 - (1.0 - smoothstep(0.0, 0.1, v.y - v.x)) * 0.08 - (1.0 - smoothstep(0.0, 0.12, v2.x)) * 0.006, uFeat3.x * (1.0 - smoothstep(10.0, 30.0, length(p))));
   }
   return h;
 }
@@ -215,28 +215,28 @@ vec3 albedo(vec2 p, float h, vec3 n, float t){
   c = mix(c, uGroundC, smoothstep(0.6, 0.9, fbm2(q * 0.7 + 4.0)) * 0.2);
   c *= 0.82 + 0.36 * fine;
   // grit underfoot
-  c *= 0.8 + 0.4 * vnoise2(q * 2500.0) * smoothstep(0.25, 0.01, t) + 0.2 * (1.0 - smoothstep(0.25, 0.01, t));
+  c *= 0.8 + 0.4 * vnoise2(q * 2500.0) * (1.0 - smoothstep(0.01, 0.25, t)) + 0.2 * (1.0 - (1.0 - smoothstep(0.01, 0.25, t)));
   // pebbles and rocks close by
-  float rk = smoothstep(0.72, 0.9, vnoise2(q * 900.0)) * smoothstep(0.6, 0.05, t);
+  float rk = smoothstep(0.72, 0.9, vnoise2(q * 900.0)) * (1.0 - smoothstep(0.05, 0.6, t));
   c *= 1.0 - rk * 0.45;
   if (uFeat.y > 0.0) c = mix(c * 0.85, c * 1.25 + 0.02, smoothstep(0.035, 0.065, h));
   if (uFeat.w > 0.0){
     // cracks and lineae in ice
     float l1 = abs(sin(dot(q, vec2(0.8, 0.6)) * 0.9 + fbm2(q * 0.2) * 6.0));
     float l2 = abs(sin(dot(q, vec2(-0.5, 0.86)) * 0.5 + fbm2(q * 0.15 + 9.0) * 5.0));
-    float lin = smoothstep(0.16, 0.02, l1) + smoothstep(0.1, 0.0, l2) * 0.7;
+    float lin = (1.0 - smoothstep(0.02, 0.16, l1)) + (1.0 - smoothstep(0.0, 0.1, l2)) * 0.7;
     c = mix(c, uGroundC, clamp(lin, 0.0, 1.0) * uFeat.w);
   }
   if (uFeat.z > 0.0){
-    float shore = smoothstep(0.012, 0.0, h);
+    float shore = (1.0 - smoothstep(0.0, 0.012, h));
     c = mix(c, uGroundC, shore * 0.8);
   }
   if (uFeat3.x > 0.0){
     vec2 vv = voronoi2(q * 0.18);
-    float trough = smoothstep(0.1, 0.0, vv.y - vv.x);
-    float glacier = uFeat3.x * smoothstep(30.0, 10.0, length(q));
+    float trough = (1.0 - smoothstep(0.0, 0.1, vv.y - vv.x));
+    float glacier = uFeat3.x * (1.0 - smoothstep(10.0, 30.0, length(q)));
     vec2 v2 = voronoi2(q * 2.2);
-    float pits = smoothstep(0.12, 0.0, v2.x) * 0.5 + smoothstep(0.05, 0.0, v2.y - v2.x) * 0.35;
+    float pits = (1.0 - smoothstep(0.0, 0.12, v2.x)) * 0.5 + (1.0 - smoothstep(0.0, 0.05, v2.y - v2.x)) * 0.35;
     c = mix(c, mix(vec3(0.95, 0.88, 0.8), vec3(0.5, 0.38, 0.32), clamp(trough + pits * 0.6, 0.0, 1.0)), glacier);
   }
   // far away, the real map takes over
@@ -285,13 +285,13 @@ vec3 shadeGround(vec3 ro, vec3 rd, float t, out float hgt){
     vec2 w = p.xz * 30.0 + vec2(uTime * 0.4, uTime * 0.25);
     vec3 nn = normalize(vec3((vnoise2(w) - 0.5) * 0.14 + (vnoise2(w * 3.1) - 0.5) * 0.05, 1.0, (vnoise2(w + 9.0) - 0.5) * 0.14));
     vec3 rf = reflect(rd, nn);
-    float fr = 0.02 + 0.98 * pow(1.0 - max(dot(-rd, nn), 0.0), 5.0);
+    float fr = 0.02 + 0.98 * pow(1.0 - clamp(dot(-rd, nn), 0.0, 1.0), 5.0);
     vec3 refl = sky(rf, 0.0);
-    float sp = pow(max(dot(rf, uSun), 0.0), 700.0) * 40.0 + pow(max(dot(rf, uSun), 0.0), 60.0) * 0.6;
+    float sp = pow(clamp(dot(rf, uSun), 0.0, 1.0), 700.0) * 40.0 + pow(clamp(dot(rf, uSun), 0.0, 1.0), 60.0) * 0.6;
     col = uSeaCol * (0.05 + 0.3 * sunK) + refl * fr + uSunCol * sp * sunK * (1.0 - uFeat2.y * 0.97) * (1.0 - uVeil * smoothstep(5.0, 60.0, uAlt));
   } else {
     vec3 a = albedo(p.xz, h0, n, t);
-    float dif = max(dot(n, uSun), 0.0);
+    float dif = clamp(dot(n, uSun), 0.0, 1.0);
     // a cheap shadow from the terrain toward the sun
     float sh = 1.0;
     if (uSun.y > 0.0 && uSun.y < 0.5){
@@ -330,7 +330,7 @@ vec4 clouds(vec3 ro, vec3 rd, float tEnd){
     float hf = clamp((p.y - b) / (tp - b), 0.0, 1.0);
     vec3 q = p / uCloudScale + vec3(uTime * 0.01, 0.0, 0.0);
     float cov = fbm2(p.xz / (uCloudScale * 14.0) + vec2(uTime * 0.0004, 0.0));
-    float near = smoothstep(uCloudScale * 60.0, uCloudScale * 6.0, t);
+    float near = (1.0 - smoothstep(uCloudScale * 6.0, uCloudScale * 60.0, t));
     float det = fbm3(q) - 0.5;
     float den = (cov - (1.0 - uCloudCover) * 0.75 - 0.12) * 2.4 + det * (0.4 + 0.9 * near) - (1.0 - hf) * 0.0;
     den -= abs(hf - 0.45) * 0.9;
@@ -352,7 +352,7 @@ float rainAt(vec2 uv, float speed, float scale, float seed){
   vec2 c = floor(q); vec2 f = fract(q);
   float h = hash12(c + seed);
   float x = abs(f.x - (0.2 + 0.6 * h));
-  return smoothstep(0.03, 0.0, x) * smoothstep(0.0, 0.3, f.y) * smoothstep(1.0, 0.6, f.y) * step(0.55, hash12(c + seed + 4.0));
+  return (1.0 - smoothstep(0.0, 0.03, x)) * smoothstep(0.0, 0.3, f.y) * (1.0 - smoothstep(0.6, 1.0, f.y)) * step(0.55, hash12(c + seed + 4.0));
 }
 
 void main(){
@@ -361,7 +361,7 @@ void main(){
   float tFar; float tS = hitSphere(ro, rd, uR, tFar);
   float t = -1.0;
   if (uAlt < 70.0){
-    float tmax = sqrt(2.0 * uR * (uAlt + uAmp + 0.2)) * 1.3 + 2.0;
+    float tmax = sqrt(max(0.0, 2.0 * uR * (uAlt + uAmp + 0.2))) * 1.3 + 2.0;
     t = marchGround(ro, rd, tmax);
     if (t < 0.0 && tS > 0.0 && uAlt > 20.0) t = tS;
   } else t = tS;
@@ -388,7 +388,7 @@ void main(){
     col = mix(above * 0.0 + col, col, vis);
   }
   // the cloud slab is flat, so only fly through it low down; from orbit, the real cloud map
-  float vw = smoothstep(45.0, 18.0, uAlt);
+  float vw = (1.0 - smoothstep(18.0, 45.0, uAlt));
   if (vw > 0.0){
     vec4 cl = clouds(ro, rd, t > 0.0 ? t : 1e5);
     col = col * (1.0 - cl.a * vw) + cl.rgb * vw;
@@ -403,7 +403,7 @@ void main(){
     col = mix(col, mix(lit, uFogCol * sunK, haze * 0.5), cm * 0.92 * (1.0 - vw));
   }
   // inside a cloud deck or thick haze, everything greys out close by
-  float inCloud = uCloudCover > 0.0 ? smoothstep(uCloudBase, uCloudBase + 0.6, uAlt) * smoothstep(uCloudTop, uCloudTop - 0.6, uAlt) : 0.0;
+  float inCloud = uCloudCover > 0.0 ? smoothstep(uCloudBase, uCloudBase + 0.6, uAlt) * (1.0 - smoothstep(uCloudTop - 0.6, uCloudTop, uAlt)) : 0.0;
   col = mix(col, uCloudCol * (uSunCol * 0.55 + uSkyHor * 0.4) * (0.8 + 0.2 * rd.y), inCloud * 0.85 * uFeat3.z);
   // methane rain, falling slowly
   if (uFeat2.w > 0.0){
@@ -439,7 +439,7 @@ vec3 plumes(vec3 ro, vec3 rd, float tEnd){
     float den;
     if (uFeat2.y > 0.0){
       float width = H * (0.06 + 0.5 * smoothstep(0.4, 1.0, hf));
-      den = exp(-r * r / (width * width)) * smoothstep(1.15, 0.85, hf) * (0.6 + 0.6 * fbm(vec3(p.xz * 0.01, y * 0.01 - uTime * 0.02)));
+      den = exp(-r * r / (width * width)) * (1.0 - smoothstep(0.85, 1.15, hf)) * (0.6 + 0.6 * fbm(vec3(p.xz * 0.01, y * 0.01 - uTime * 0.02)));
       acc += vec3(0.85, 0.8, 0.62) * den * den * 0.22 * uFeat2.y;
     } else {
       // a dark column, then a long trail carried off by the wind at the top
@@ -447,7 +447,7 @@ vec3 plumes(vec3 ro, vec3 rd, float tEnd){
       vec2 drift = vec2(1.0, 0.25) * max(0.0, y - H * 0.7) * 2.5;
       float rr = length(p.xz - c - drift * top);
       float width = 0.45 + 0.6 * hf + 2.2 * top;
-      den = exp(-rr * rr / (width * width)) * smoothstep(1.05, 0.9, hf) * (0.35 + 0.8 * fbm(vec3(p.xz * 1.5, y * 0.4 - uTime * 0.15)));
+      den = exp(-rr * rr / (width * width)) * (1.0 - smoothstep(0.9, 1.05, hf)) * (0.35 + 0.8 * fbm(vec3(p.xz * 1.5, y * 0.4 - uTime * 0.15)));
       acc += vec3(0.2, 0.18, 0.18) * den * 0.3 * uFeat2.z;
     }
   }
@@ -459,7 +459,7 @@ vec3 surface(vec3 rd){
   float tFar; float tS = hitSphere(ro, rd, uR, tFar);
   float t;
   if (gAlt < 40.0){
-    float tmax = sqrt(2.0 * uR * (gAlt + uAmp + 0.3)) * 1.4 + 2.0;
+    float tmax = sqrt(max(0.0, 2.0 * uR * (gAlt + uAmp + 0.3))) * 1.4 + 2.0;
     t = marchGround(ro, rd, tmax);
     if (t < 0.0 && tS > 0.0 && gAlt > 10.0) t = tS;
   } else t = tS;
@@ -473,10 +473,10 @@ vec3 surface(vec3 rd){
     if (uFeat2.x > 0.0){
       vec3 p = ro + rd * t; vec2 q = p.xz + uOffset;
       vec2 v = voronoi2(q * 22.0);
-      float crack = smoothstep(0.06, 0.0, v.y - v.x);
-      float lake = smoothstep(0.34, 0.26, length(p.xz - vec2(0.05, -0.42)));
-      float heat = (crack * (0.5 + 0.5 * vnoise2(q * 40.0 + uTime * 0.3)) + smoothstep(0.5, 0.0, v.x) * 0.06) * lake;
-      heat += smoothstep(0.32, 0.34, length(p.xz - vec2(0.05, -0.42))) * smoothstep(0.35, 0.34, length(p.xz - vec2(0.05, -0.42))) * 0.5;
+      float crack = (1.0 - smoothstep(0.0, 0.06, v.y - v.x));
+      float lake = (1.0 - smoothstep(0.26, 0.34, length(p.xz - vec2(0.05, -0.42))));
+      float heat = (crack * (0.5 + 0.5 * vnoise2(q * 40.0 + uTime * 0.3)) + (1.0 - smoothstep(0.0, 0.5, v.x)) * 0.06) * lake;
+      heat += smoothstep(0.32, 0.34, length(p.xz - vec2(0.05, -0.42))) * (1.0 - smoothstep(0.34, 0.35, length(p.xz - vec2(0.05, -0.42)))) * 0.5;
       col = mix(col, col * 0.25, lake);
       col += vec3(1.0, 0.32, 0.05) * heat * 6.0 * uFeat2.x;
     }
@@ -493,7 +493,7 @@ vec3 surface(vec3 rd){
       float ma = minAlt(ro, rd, uR);
       float layers = 0.0;
       for (int i = 0; i < 6; i++){ float h = 8.0 + float(i) * 22.0; layers += exp(-pow((ma - h) / 3.0, 2.0)) * (1.0 - float(i) * 0.12); }
-      float fwd = 0.4 + 0.8 * pow(max(dot(rd, uSun), 0.0), 3.0);
+      float fwd = 0.4 + 0.8 * pow(clamp(dot(rd, uSun), 0.0, 1.0), 3.0);
       float hi = smoothstep(2.0, 40.0, gAlt);
       float hz = (layers * 0.25 + exp(-max(ma, 0.0) / 30.0) * 0.4) * hi + (1.0 - hi) * (0.35 * exp(-max(rd.y, 0.0) * 16.0) + 0.06 * exp(-max(rd.y, 0.0) * 3.0));
       col += uFogCol * hz * fwd * uFeat3.z * smoothstep(-0.2, 0.1, uSun.y);
@@ -513,7 +513,7 @@ vec3 surface(vec3 rd){
     for (int i = 0; i < 3; i++){
       vec2 sp = vUv * vec2(uAspect, 1.0) * (26.0 + float(i) * 18.0) + vec2(float(i) * 7.3, uTime * (0.25 + float(i) * 0.1) + gAlt * (0.08 + float(i) * 0.05));
       vec2 id = floor(sp); vec2 f = fract(sp); vec2 h = hash22(id + float(i) * 11.0);
-      g += smoothstep(0.06, 0.0, length(f - h)) * step(0.7, hash12(id + 3.0)) * (0.6 + 0.4 * sin(uTime * 3.0 + h.x * 30.0));
+      g += (1.0 - smoothstep(0.0, 0.06, length(f - h))) * step(0.7, hash12(id + 3.0)) * (0.6 + 0.4 * sin(uTime * 3.0 + h.x * 30.0));
     }
     col += vec3(0.8, 0.9, 1.0) * g * 0.9 * uHeat;
   }
@@ -541,7 +541,7 @@ vec3 ice(vec3 rd, float depth){
     float s = 20.0 + float(i) * 25.0;
     vec3 q = rd * s + vec3(0.0, depth * (1.5 + float(i)) * 3.0, 0.0);
     vec3 id = floor(q); vec3 f = fract(q); vec3 h = hash33(id + float(i) * 7.0);
-    float b = smoothstep(0.07, 0.0, length(f - h)) * step(0.75, h.z);
+    float b = (1.0 - smoothstep(0.0, 0.07, length(f - h))) * step(0.75, h.z);
     c += vec3(0.5, 0.85, 1.0) * b * 0.6 * light;
   }
   return c;
@@ -555,11 +555,11 @@ vec3 ocean(vec3 rd, float depth){
     float s = 6.0 + float(i) * 9.0;
     vec3 q = rd * s + vec3(uTime * 0.03, depth * 18.0 * (1.0 + float(i) * 0.5) + uTime * 0.05, 0.0);
     vec3 id = floor(q); vec3 f = fract(q); vec3 h = hash33(id + float(i) * 3.0);
-    float b = smoothstep(0.05, 0.0, length(f - h)) * step(0.7, h.y);
+    float b = (1.0 - smoothstep(0.0, 0.05, length(f - h))) * step(0.7, h.y);
     c += vec3(0.35, 0.55, 0.7) * b * 0.22;
   }
   // the floor, lit only by the vent
-  float near = smoothstep(4.0, 0.05, toFloor);
+  float near = (1.0 - smoothstep(0.05, 4.0, toFloor));
   if (near > 0.0){
     vec3 ro = vec3(0.0, toFloor, 0.0);
     vec3 vent = vec3(0.0, 0.0, -0.32);
@@ -580,7 +580,7 @@ vec3 ocean(vec3 rd, float depth){
       vec3 n = normalize(vec3(h0 - (fbm2((p.xz + e.xy) * 30.0) - 0.5) * 0.02, 0.001, h0 - (fbm2((p.xz + e.yx) * 30.0) - 0.5) * 0.02));
       vec3 L = vent + vec3(0.0, 0.03, 0.0) - p;
       float dl = length(L);
-      float lit = max(dot(n, L / dl), 0.0) / (1.0 + dl * dl * 160.0);
+      float lit = clamp(dot(n, L / max(dl, 1e-6)), 0.0, 1.0) / (1.0 + dl * dl * 160.0);
       vec3 rock = mix(vec3(0.06, 0.05, 0.045), vec3(0.16, 0.12, 0.09), fbm2(p.xz * 80.0));
       vec3 fc = rock * (vec3(1.0, 0.45, 0.15) * lit * 5.0 + 0.004);
       c = mix(c, fc, near * exp(-tt * 3.0));
@@ -661,12 +661,12 @@ void main(){
     float up = max(rd.y, 0.0);
     vec3 s = mix(uSkyHor, uSkyZen, smoothstep(0.0, 0.3, up)) * sunK;
     s += sunDisc(rd, 1.0) * L * smoothstep(0.0, 1.0, L);
-    s += uSunCol * uSkyHor * pow(max(dot(rd, uSun), 0.0), 6.0) * 0.5 * sunK;
+    s += uSunCol * uSkyHor * pow(clamp(dot(rd, uSun), 0.0, 1.0), 6.0) * 0.5 * sunK;
     // Saturn's rings, an arch across the sky
     if (uRing > 0.0 && rd.y > 0.0){
       vec3 c = vec3(0.0, -uR, 0.0);
       vec3 n = normalize(vec3(0.0, 0.6, 0.8));
-      float tt = dot(c - ro, n) / dot(rd, n);
+      float tt = dot(c - ro, n) / nz(dot(rd, n));
       if (tt > 0.0){
         float r = length(ro + rd * tt - c) / uR;
         if (r > 1.239 && r < 2.27){
@@ -689,13 +689,13 @@ void main(){
     float a = deckAlt(k) + float(sli) * thick;
     if (rd.y < 0.0 && a > uAlt) continue;
     if (rd.y >= 0.0 && a < uAlt) continue;
-    float t = (a - uAlt) / rd.y;
+    float t = (a - uAlt) / nz(rd.y);
     if (t <= 0.0 || t > 6000.0) continue;
     vec3 p = ro + rd * t;
     float den = deckDensity(p.xz, float(k), deckScale(k)) * deckDen(k);
     // higher slices only where the cloud towers up
     den = smoothstep(0.25 + float(sli) * 0.17, 0.45 + float(sli) * 0.17, den) * (sli == 0 ? 1.0 : 0.9);
-    float alpha = clamp(den, 0.0, 1.0) * smoothstep(6000.0, 1500.0, t);
+    float alpha = clamp(den, 0.0, 1.0) * (1.0 - smoothstep(1500.0, 6000.0, t));
     // the side you see: tops are lit, undersides dark
     float lt = lightAt(a + (rd.y < 0.0 ? 4.0 : -10.0));
     float topLit = rd.y < 0.0 ? 0.55 + 0.45 * float(sli) / 2.0 : 0.3;
@@ -712,18 +712,18 @@ void main(){
   }
   // below everything: haze lit from above, then the deep glow
   float swirl = fbm(vec3(rd.xz / max(0.2, abs(rd.y) + 0.2) * 2.0, uTime * 0.03)) ;
-  vec3 deep = mix(uDeck3 * uSunCol * L * 0.4, uGlow * uGlowAmt * (0.5 + 0.6 * smoothstep(0.2, -1.0, rd.y)) * (0.6 + 0.8 * swirl), smoothstep(0.0, 1.0, uGlowAmt));
+  vec3 deep = mix(uDeck3 * uSunCol * L * 0.4, uGlow * uGlowAmt * (0.5 + 0.6 * (1.0 - smoothstep(-1.0, 0.2, rd.y))) * (0.6 + 0.8 * swirl), smoothstep(0.0, 1.0, uGlowAmt));
   vec3 bg = rd.y < 0.0 || uAlt < uDeckAlt.x ? deep : col;
   col = acc + T * bg;
   // close-range fog when deep inside the atmosphere
-  float fogK = smoothstep(uDeckAlt.x, uDeckAlt.w - 200.0, uAlt);
+  float fogK = (1.0 - smoothstep(uDeckAlt.w - 200.0, uDeckAlt.x, uAlt));
   col = mix(col, uGlow * uGlowAmt * 0.7 + uDeck3 * uSunCol * L * 0.2, fogK * 0.6);
   if (uHeat > 0.0){
     float g = 0.0;
     for (int i = 0; i < 3; i++){
       vec2 sp = vUv * vec2(uAspect, 1.0) * (30.0 + float(i) * 22.0) + vec2(float(i) * 5.1, uTime * (0.6 + float(i) * 0.25));
       vec2 id = floor(sp); vec2 f = fract(sp); vec2 h = hash22(id + float(i) * 13.0);
-      g += smoothstep(0.05, 0.0, length(f - h)) * step(0.82, hash12(id + 2.0)) * (0.5 + 0.5 * sin(uTime * 5.0 + h.y * 40.0));
+      g += (1.0 - smoothstep(0.0, 0.05, length(f - h))) * step(0.82, hash12(id + 2.0)) * (0.5 + 0.5 * sin(uTime * 5.0 + h.y * 40.0));
     }
     col += vec3(0.85, 0.92, 1.0) * g * uHeat * 1.4;
   }
@@ -769,7 +769,7 @@ void main(){
     if (t > 0.0){
       vec3 p = ro + rd * t;
       vec3 n = normalize(p - vec3(0.0, -uR, 0.0));
-      float mu = max(dot(n, -rd), 0.0);
+      float mu = clamp(dot(n, -rd), 0.0, 1.0);
       float limb = 0.35 + 0.65 * pow(mu, 0.45);
       vec3 ph = photosphere(p.xz, t) * limb;
       // prominences and spicules, glowing at grazing angles
@@ -777,7 +777,7 @@ void main(){
       ph += vec3(1.0, 0.35, 0.18) * spic * 0.6;
       col = mix(ph, corona + ph, 0.15);
       // haze of the chromosphere near the camera
-      col = mix(col, vec3(1.0, 0.5, 0.25) * 1.2, smoothstep(3000.0, 0.0, uAlt) * 0.15);
+      col = mix(col, vec3(1.0, 0.5, 0.25) * 1.2, (1.0 - smoothstep(0.0, 3000.0, uAlt)) * 0.15);
     }
   } else {
     // inside: rising and sinking gas, hotter and brighter with depth

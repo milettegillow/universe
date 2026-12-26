@@ -17,7 +17,7 @@ uniform float uWeight; uniform float uGain;
 varying float vG;
 void main(){
   float r = length(gl_PointCoord - 0.5) * 2.0;
-  float a = (exp(-r * r * 6.0) * 0.45 + exp(-r * 3.0) * 0.3) * smoothstep(1.0, 0.7, r);
+  float a = (exp(-r * r * 6.0) * 0.45 + exp(-r * 3.0) * 0.3) * (1.0 - smoothstep(0.7, 1.0, r));
   gl_FragColor = vec4(vec3(0.815, 0.579, 0.275) * a * vG * uGain * uWeight, 1.0);
 }`;
 

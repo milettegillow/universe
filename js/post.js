@@ -1,5 +1,5 @@
 import * as THREE from './vendor/three.module.min.js';
-import { TONEMAP } from './glsl.js';
+import { TONEMAP, FINITE } from './glsl.js';
 
 export const FS_VERT = /* glsl */`
 varying vec2 vUv;
@@ -35,7 +35,8 @@ export class Post {
       vertexShader: FS_VERT,
       fragmentShader: /* glsl */`
         uniform sampler2D tSrc; uniform vec2 uTexel; uniform float uThreshold; uniform float uFirst; varying vec2 vUv;
-        vec3 s(vec2 o){ return texture2D(tSrc, vUv + o * uTexel).rgb; }
+        ${FINITE}
+        vec3 s(vec2 o){ vec3 c = texture2D(tSrc, vUv + o * uTexel).rgb; return uFirst > 0.5 ? finite3(c) : c; }
         void main(){
           vec3 c = s(vec2(0)) * 0.5 + (s(vec2(-1,-1)) + s(vec2(1,-1)) + s(vec2(-1,1)) + s(vec2(1,1))) * 0.125;
           if (uFirst > 0.5){ float l = max(c.r, max(c.g, c.b)); c *= smoothstep(uThreshold, uThreshold + 1.2, l); c = min(c, vec3(60.0)); }
@@ -68,10 +69,11 @@ export class Post {
         uniform sampler2D tScene; uniform sampler2D tBloom; uniform float uBloom; uniform float uExposure; uniform float uTime;
         uniform float uFade; uniform float uDim; uniform float uGrain; uniform vec2 uRes; uniform float uVignette; varying vec2 vUv;
         ${TONEMAP}
+        ${FINITE}
         float h(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
         void main(){
-          vec3 c = texture2D(tScene, vUv).rgb;
-          vec3 b = texture2D(tBloom, vUv).rgb;
+          vec3 c = finite3(texture2D(tScene, vUv).rgb);
+          vec3 b = finite3(texture2D(tBloom, vUv).rgb);
           c = c + b * uBloom;
           c *= uExposure;
           c = aces(c);
@@ -85,7 +87,7 @@ export class Post {
           float g = h(vUv * uRes + fract(uTime * 13.17) * 917.0) - 0.5;
           c += g * uGrain * (0.6 + 0.4 * (1.0 - dot(c, vec3(0.33))));
           c *= (1.0 - uFade) * (1.0 - uDim * 0.55);
-          gl_FragColor = vec4(c, 1.0);
+          gl_FragColor = vec4(finite3(c), 1.0);
         }`,
       depthTest: false, depthWrite: false,
     });

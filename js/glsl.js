@@ -1,4 +1,34 @@
 // Shared GLSL snippets
+
+// NaN or infinity becomes black. Checked on the bits, so fast-math compilers cannot fold it away.
+export const FINITE = /* glsl */`
+bool badf(float x){ return (floatBitsToUint(x) & 0x7f800000u) == 0x7f800000u; }
+vec3 finite3(vec3 c){ return (badf(c.r) || badf(c.g) || badf(c.b)) ? vec3(0.0) : c; }
+`;
+
+// Prepended to every shader in the project: pow never sees a negative base, normalize never a zero vector,
+// and nz() keeps a divisor away from zero.
+export const SAFE = /* glsl */`
+float spow(float x, float y){ return pow(max(x, 0.0), y); }
+vec2 spow(vec2 x, vec2 y){ return pow(max(x, vec2(0.0)), y); }
+vec3 spow(vec3 x, vec3 y){ return pow(max(x, vec3(0.0)), y); }
+vec4 spow(vec4 x, vec4 y){ return pow(max(x, vec4(0.0)), y); }
+vec2 snorm(vec2 v){ float l = dot(v, v); return l > 1e-24 ? v * inversesqrt(l) : vec2(0.0); }
+vec3 snorm(vec3 v){ float l = dot(v, v); return l > 1e-24 ? v * inversesqrt(l) : vec3(0.0); }
+vec4 snorm(vec4 v){ float l = dot(v, v); return l > 1e-24 ? v * inversesqrt(l) : vec4(0.0); }
+float nz(float x){ return abs(x) < 1e-7 ? (x < 0.0 ? -1e-7 : 1e-7) : x; }
+`;
+const safeSource = src => SAFE + src.replace(/\bpow\s*\(/g, 'spow(').replace(/\bnormalize\s*\(/g, 'snorm(');
+// install once, for every ShaderMaterial (the project's own shaders, not three's built-in ones)
+export function installShaderSafety(THREE) {
+  const base = THREE.Material.prototype.onBeforeCompile;
+  THREE.ShaderMaterial.prototype.onBeforeCompile = function (shader, renderer) {
+    base.call(this, shader, renderer);
+    if (this.isRawShaderMaterial) return;
+    shader.vertexShader = safeSource(shader.vertexShader);
+    shader.fragmentShader = safeSource(shader.fragmentShader);
+  };
+}
 export const NOISE = /* glsl */`
 float hash11(float p){ p = fract(p * 0.1031); p *= p + 33.33; p *= p + p; return fract(p); }
 float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }

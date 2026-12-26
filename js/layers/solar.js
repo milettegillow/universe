@@ -49,14 +49,14 @@ void main(){
       }
     }
   }
-  float ndv = max(dot(N, V), 0.0);
+  float ndv = clamp(dot(N, V), 0.0, 1.0);
   vec3 col = base * d * 1.55 * (0.82 + 0.18 * pow(ndv, 0.5));
   if (uEarth > 0.5){
-    float ocean = smoothstep(0.02, 0.12, base.b - base.r) * smoothstep(0.35, 0.1, base.g);
+    float ocean = smoothstep(0.02, 0.12, base.b - base.r) * (1.0 - smoothstep(0.1, 0.35, base.g));
     vec3 H = normalize(L + V);
-    col += vec3(1.0, 0.9, 0.75) * pow(max(dot(N, H), 0.0), 90.0) * ocean * d * 0.35;
+    col += vec3(1.0, 0.9, 0.75) * pow(clamp(dot(N, H), 0.0, 1.0), 90.0) * ocean * d * 0.35;
     vec3 night = texture2D(nightMap, vUv).rgb;
-    col += night * night * vec3(1.6, 1.15, 0.7) * smoothstep(0.08, -0.18, ndl) * 1.8 * uReady;
+    col += night * night * vec3(1.6, 1.15, 0.7) * (1.0 - smoothstep(-0.18, 0.08, ndl)) * 1.8 * uReady;
   }
   // limb scattering
   float rim = pow(1.0 - ndv, 3.0);
@@ -64,7 +64,7 @@ void main(){
   col = mix(col, uAtmo * lit * 1.2, clamp(rim * 0.85 * uAtmoStrength, 0.0, 0.9));
   col += uAtmo * lit * pow(1.0 - ndv, 1.5) * 0.08 * uAtmoStrength;
   // warm light, when hovered or breathing
-  col = col * (1.0 + 0.16 * uGlow) + vec3(0.815, 0.579, 0.275) * uGlow * (pow(1.0 - ndv, 2.5) * 0.45 + 0.02);
+  col = col * (1.0 + 0.16 * uGlow) + vec3(0.815, 0.579, 0.275) * uGlow * pow(1.0 - ndv, 2.5) * 0.45;
   gl_FragColor = vec4(col * uWeight, 1.0);
 }`;
 
@@ -76,8 +76,8 @@ void main(){
   float a = texture2D(map, vUv + vec2(uTime, 0.0)).r * uReady;
   float ndl = dot(N, L);
   float d = clamp((ndl + 0.05) / 1.05, 0.0, 1.0);
-  vec3 col = vec3(1.0, 0.98, 0.95) * d * 1.7 + vec3(1.0, 0.5, 0.25) * smoothstep(0.15, 0.0, abs(ndl)) * 0.25;
-  float ndv = max(dot(N, V), 0.0);
+  vec3 col = vec3(1.0, 0.98, 0.95) * d * 1.7 + vec3(1.0, 0.5, 0.25) * (1.0 - smoothstep(0.0, 0.15, abs(ndl))) * 0.25;
+  float ndv = clamp(dot(N, V), 0.0, 1.0);
   a *= smoothstep(0.0, 0.25, ndv) * 0.95;
   gl_FragColor = vec4(col * uWeight * a, a);
 }`;
@@ -112,6 +112,7 @@ void main(){
   float x = max(h - uR, 0.0) / uR;
   float g = exp(-x * 4.5) * 0.3 + exp(-x * 1.7) * 0.085;
   g *= smoothstep(0.0, 0.25, 3.0 - h / uR);
+  g *= smoothstep(0.96, 1.02, h / max(uR, 1e-6));
   // gathered towards the lit side, like light rather than a line drawn round it
   vec3 n = normalize(ro + rd * tc - uCenter);
   float lit = 0.4 + 0.6 * smoothstep(-0.7, 0.8, dot(n, normalize(uSun - uCenter + vec3(1e-6))));
@@ -137,7 +138,7 @@ void main(){
   vec3 oc = uCenter - vP; float tc = dot(oc, L); float sh = 1.0;
   if (tc > 0.0){ float h = length(vP + L * tc - uCenter); sh = smoothstep(uRadius * 0.97, uRadius * 1.02, h); }
   float sameSide = sign(dot(L, uN)) * sign(dot(V, uN));
-  float lit = sameSide > 0.0 ? 1.0 : 0.25 + 0.6 * pow(max(dot(-L, V), 0.0), 6.0) * (1.0 - a);
+  float lit = sameSide > 0.0 ? 1.0 : 0.25 + 0.6 * pow(clamp(dot(-L, V), 0.0, 1.0), 6.0) * (1.0 - a);
   vec3 col = t.rgb * 1.5 * lit * sh * vec3(1.0, 0.97, 0.9);
   gl_FragColor = vec4(col * uWeight * a, a * 0.96);
 }`;
@@ -148,7 +149,7 @@ varying vec3 vN; varying vec3 vP; varying vec2 vUv; varying vec3 vObjN;
 ${NOISE}
 void main(){
   vec3 N = normalize(vN); vec3 V = normalize(cameraPosition - vP);
-  float mu = max(dot(N, V), 0.0);
+  float mu = clamp(dot(N, V), 0.0, 1.0);
   vec3 tex = mix(vec3(1.0, 0.6, 0.2), texture2D(map, vUv).rgb, uReady);
   float g = voronoi3(vObjN * 60.0 + vec3(0.0, uTime * 0.05, 0.0)).x;
   float n = fbm(vObjN * 6.0 + uTime * 0.02);
@@ -167,7 +168,7 @@ void main(){
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
   gl_Position = projectionMatrix * mv;
   float projR = aRadius * uScale / max(1e-6, -mv.z);
-  vA = max(smoothstep(5.0, 1.2, projR), aGlow * 0.7 * smoothstep(40.0, 4.0, projR)) * uWeight;
+  vA = max(1.0, aGlow * 0.7) * (1.0 - smoothstep(1.0, 2.5, projR)) * uWeight;
   vC = mix(aColor, vec3(0.815, 0.579, 0.275) * 1.6, 0.55 * aGlow) * (1.0 + 0.6 * aGlow);
   gl_PointSize = aSize * (1.0 + 1.8 * aGlow);
 }`;
@@ -211,7 +212,7 @@ void main(){
 }`;
 const dustFrag = /* glsl */`
 varying vec3 vC; varying float vA;
-void main(){ vec2 q = gl_PointCoord - 0.5; float a = smoothstep(0.5, 0.0, length(q)) * vA; if (a < 0.002) discard; gl_FragColor = vec4(vC * a * 1.4, 1.0); }`;
+void main(){ vec2 q = gl_PointCoord - 0.5; float a = (1.0 - smoothstep(0.0, 0.5, length(q))) * vA; if (a < 0.002) discard; gl_FragColor = vec4(vC * a * 1.4, 1.0); }`;
 
 export class SolarLayer {
   constructor() {
@@ -327,7 +328,7 @@ export class SolarLayer {
             void main(){ float r = length(vUv) * 6.0; if (r < 0.98) discard; float a = atan(vUv.y, vUv.x);
               float rays = 0.65 + 0.35 * fbm3(vec3(cos(a) * 4.0, sin(a) * 4.0, uTime * 0.03 + r * 0.25));
               float g = 0.8 * exp(-(r - 1.0) * 3.2) + 0.22 * exp(-(r - 1.0) * 0.9) * rays;
-              g *= smoothstep(6.0, 3.5, r);
+              g *= (1.0 - smoothstep(3.5, 6.0, r));
               gl_FragColor = vec4(vec3(1.0, 0.72, 0.42) * g * 1.8 * uWeight, 1.0); }`,
           transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
         }));

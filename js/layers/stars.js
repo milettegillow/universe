@@ -14,7 +14,7 @@ void main(){
   float d = max(length(mv.xyz), 1e-7);
   float m = aAbs + 5.0 * log(d / 3.26156) / log(10.0) - 5.0;
   float flux = pow(10.0, -0.4 * (m - 1.0));
-  float a = smoothstep(7.8, 4.8, m);
+  float a = (1.0 - smoothstep(4.8, 7.8, m));
   float hidden = smoothstep(1e-5, 4e-5, length(position - uHide));
   float size = clamp(1.7 + 2.6 * pow(flux, 0.28), 1.6, 13.0);
   gl_PointSize = size * uPr;
@@ -43,7 +43,7 @@ void main(){
   float rc = r / max(1.0 - vG, 0.05);
   float core = exp(-rc * rc * 9.0);
   float halo = exp(-rc * 4.0) * 0.18;
-  float warm = (exp(-r * r * 5.0) * 0.32 + exp(-r * 3.0) * 0.16) * smoothstep(1.0, 0.8, r);
+  float warm = (exp(-r * r * 5.0) * 0.32 + exp(-r * 3.0) * 0.16) * (1.0 - smoothstep(0.8, 1.0, r));
   vec3 col = vC * (core + halo) * vA + vH * warm;
   if (max(col.r, max(col.g, col.b)) < 0.002) discard;
   gl_FragColor = vec4(col, 1.0);

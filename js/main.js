@@ -1,5 +1,6 @@
 import * as THREE from './vendor/three.module.min.js';
 import { Post } from './post.js';
+import { installShaderSafety } from './glsl.js';
 import { initTextures, bump } from './textures.js';
 import { SolarLayer } from './layers/solar.js';
 import { StarsLayer } from './layers/stars.js';
@@ -12,6 +13,8 @@ import { Input } from './input.js';
 import { UI } from './ui.js';
 import { SCALE_LINES } from './data.js';
 import { formatDistance, clamp, smoothstep } from './math.js';
+
+installShaderSafety(THREE);
 
 const canvas = document.getElementById('scene');
 

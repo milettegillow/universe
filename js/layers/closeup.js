@@ -15,7 +15,7 @@ varying vec3 vN; varying vec3 vP; varying vec3 vObj;
 ${NOISE}
 void main(){
   vec3 N = normalize(vN); vec3 V = normalize(cameraPosition - vP);
-  float mu = max(dot(N, V), 0.0);
+  float mu = clamp(dot(N, V), 0.0, 1.0);
   vec3 o = normalize(vObj);
   float scale = 34.0 / uCells;
   vec2 v1 = voronoi3(o * scale + vec3(0.0, uTime * 0.03, uTime * 0.02));
@@ -59,7 +59,7 @@ void main(){
   if (uLook < 0.5){
     // eyeball world: ocean facing the star, ice beyond, a ring of land and sunset at the terminator
     float land = smoothstep(0.52, 0.6, fbm(o * 4.0 + 7.0));
-    float ice = smoothstep(0.35, 0.05, sub + (fbm(o * 6.0) - 0.5) * 0.25);
+    float ice = (1.0 - smoothstep(0.05, 0.35, sub + (fbm(o * 6.0) - 0.5) * 0.25));
     vec3 ocean = mix(vec3(0.02, 0.07, 0.16), vec3(0.03, 0.14, 0.24), fbm(o * 9.0));
     vec3 rock = mix(vec3(0.22, 0.16, 0.12), vec3(0.4, 0.3, 0.22), fbm(o * 12.0));
     base = mix(ocean, rock, land);
@@ -70,7 +70,7 @@ void main(){
     atmoCol = vec3(1.0, 0.6, 0.45);
   } else if (uLook < 1.5){
     // ice world with a dark open sea facing the star
-    float cracks = smoothstep(0.03, 0.0, abs(fbm(o * 5.0) - 0.5)) * 0.6 + smoothstep(0.02, 0.0, abs(fbm(o * 11.0 + 3.0) - 0.5)) * 0.3;
+    float cracks = (1.0 - smoothstep(0.0, 0.03, abs(fbm(o * 5.0) - 0.5))) * 0.6 + (1.0 - smoothstep(0.0, 0.02, abs(fbm(o * 11.0 + 3.0) - 0.5))) * 0.3;
     vec3 ice = mix(vec3(0.72, 0.78, 0.84), vec3(0.9, 0.93, 0.96), fbm(o * 7.0));
     ice = mix(ice, vec3(0.45, 0.5, 0.6), cracks);
     float sea = smoothstep(0.78, 0.86, sub + (fbm(o * 5.0) - 0.5) * 0.15);
@@ -90,10 +90,10 @@ void main(){
   float d = clamp((ndl + 0.04) / 1.04, 0.0, 1.0);
   vec3 col = base * d * uStarColor * 0.78;
   vec3 H = normalize(L + V);
-  col += uStarColor * pow(max(dot(N, H), 0.0), 50.0) * spec * d * 0.9;
+  col += uStarColor * pow(clamp(dot(N, H), 0.0, 1.0), 50.0) * spec * d * 0.9;
   // sunset ring at the terminator
   col += uStarColor * vec3(1.0, 0.45, 0.2) * exp(-pow((ndl - 0.03) * 9.0, 2.0)) * 0.05;
-  float ndv = max(dot(N, V), 0.0);
+  float ndv = clamp(dot(N, V), 0.0, 1.0);
   float rim = pow(1.0 - ndv, 3.0) * smoothstep(-0.3, 0.4, ndl);
   col = mix(col, atmoCol * uStarColor * 0.7, clamp(rim * atmo, 0.0, 0.5));
   gl_FragColor = vec4(col * uWeight, 1.0);
