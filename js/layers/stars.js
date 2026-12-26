@@ -6,7 +6,8 @@ import { texture } from '../textures.js';
 const starVert = /* glsl */`
 attribute float aAbs; attribute vec3 aColor;
 uniform float uPx; uniform float uWeight; uniform vec3 uHide; uniform float uPr; uniform float uFar;
-varying vec3 vC; varying float vA;
+uniform vec3 uGP0; uniform vec3 uGP1; uniform float uGA0; uniform float uGA1;
+varying vec3 vC; varying float vA; varying float vG; varying vec3 vH;
 void main(){
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
   gl_Position = projectionMatrix * mv;
@@ -21,16 +22,31 @@ void main(){
   // distant fade so the ball of stars does not end in a hard shell
   vA *= 1.0 - smoothstep(uFar * 0.6, uFar, d) * 0.0;
   vC = aColor * clamp(pow(flux, 0.62), 0.0, 22.0) * 1.15;
+  // hovered: a swelling, warmer halo, bright enough to find even a faint star
+  float g = uGA0 * (1.0 - step(1.5e-4, length(position - uGP0))) + uGA1 * (1.0 - step(1.5e-4, length(position - uGP1)));
+  vG = g; vH = vec3(0.0);
+  if (g > 0.0){
+    float grown = size + g * (26.0 + size * 1.2);
+    gl_PointSize = grown * uPr;
+    vA = max(vA, g * 0.9 * hidden * uWeight);
+    // keep the core's own size on the grown sprite, and wrap it in warm light
+    vG = g * (1.0 - size / grown);
+    vC *= 1.0 + 0.35 * g;
+    vH = vec3(0.815, 0.579, 0.275) * g * hidden * uWeight * (0.9 + 0.25 * min(dot(vC, vec3(0.33)), 3.0));
+  }
 }`;
 const starFrag = /* glsl */`
-varying vec3 vC; varying float vA;
+varying vec3 vC; varying float vA; varying float vG; varying vec3 vH;
 void main(){
   vec2 q = gl_PointCoord - 0.5; float r = length(q) * 2.0;
-  float core = exp(-r * r * 9.0);
-  float halo = exp(-r * 4.0) * 0.18;
-  float a = (core + halo) * vA;
-  if (a < 0.002) discard;
-  gl_FragColor = vec4(vC * a, 1.0);
+  // r measured on the star's own size, even when the sprite has grown for the hover light
+  float rc = r / max(1.0 - vG, 0.05);
+  float core = exp(-rc * rc * 9.0);
+  float halo = exp(-rc * 4.0) * 0.18;
+  float warm = (exp(-r * r * 5.0) * 0.32 + exp(-r * 3.0) * 0.16) * smoothstep(1.0, 0.8, r);
+  vec3 col = vC * (core + halo) * vA + vH * warm;
+  if (max(col.r, max(col.g, col.b)) < 0.002) discard;
+  gl_FragColor = vec4(col, 1.0);
 }`;
 
 const skyVert = /* glsl */`
@@ -65,6 +81,12 @@ export class StarsLayer {
     this.pr = { value: Math.min(1.5, devicePixelRatio) };
     this.far = { value: 5000 };
     this.ready = false;
+    this.glowU = { uGP0: { value: new THREE.Vector3(1e9, 0, 0) }, uGP1: { value: new THREE.Vector3(1e9, 0, 0) }, uGA0: { value: 0 }, uGA1: { value: 0 } };
+    // where each target's own point of light is, and how strongly it may glow
+    this.glowAt = new Map();
+    for (const st of STARS) this.glowAt.set(st.id, { p: new THREE.Vector3(...st.pos), k: 1 });
+    for (const p of EXOPLANETS) this.glowAt.set(p.id, { p: new THREE.Vector3(...p.pos), k: 1 });
+    this.glowAt.set(BLACK_HOLES[0].id, { p: new THREE.Vector3(...BLACK_HOLES[0].pos.map(v => v + 0.0004)), k: 0.2 });
 
     const skyTex = texture('milky-way', { priority: 9 });
     const m = new THREE.Matrix3();
@@ -109,7 +131,7 @@ export class StarsLayer {
     g.setAttribute('aAbs', new THREE.BufferAttribute(abs, 1));
     g.setAttribute('aColor', new THREE.BufferAttribute(col, 3));
     this.points = new THREE.Points(g, new THREE.ShaderMaterial({
-      uniforms: { uPx: this.px, uWeight: this.weight, uHide: this.hide, uPr: this.pr, uFar: this.far },
+      uniforms: { uPx: this.px, uWeight: this.weight, uHide: this.hide, uPr: this.pr, uFar: this.far, ...this.glowU },
       vertexShader: starVert, fragmentShader: starFrag, transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending,
     }));
     this.points.frustumCulled = false;
@@ -134,6 +156,15 @@ export class StarsLayer {
     c.updateProjectionMatrix();
     this.sky.position.copy(c.position);
     this.sky.scale.setScalar(c.far * 0.5);
+  }
+
+  setGlow(map) {
+    const on = [];
+    for (const [id, v] of map) { const g = this.glowAt.get(id); if (g && v > 0.001) on.push([g, v * g.k]); }
+    on.sort((a, b) => b[1] - a[1]);
+    const U = this.glowU;
+    U.uGA0.value = on[0] ? on[0][1] : 0; if (on[0]) U.uGP0.value.copy(on[0][0].p);
+    U.uGA1.value = on[1] ? on[1][1] : 0; if (on[1]) U.uGP1.value.copy(on[1][0].p);
   }
 
   targets() {

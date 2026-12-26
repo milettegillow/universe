@@ -2,6 +2,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { spiralGroup, makeUniforms, pointsFrom } from './spiral.js';
 import { ANDROMEDA, BLACK_HOLES, FRAMES } from '../data.js';
 import { rng, gauss } from '../math.js';
+import { makeHalo } from './halo.js';
 
 // Neighbouring galaxies, in millions of light years, galactic frame centred on the Milky Way.
 
@@ -202,7 +203,14 @@ export class GalaxiesLayer {
       transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending }));
     sp.frustumCulled = false;
     this.root.add(sp);
+    this.halo = makeHalo([
+      { id: ANDROMEDA.id, pos: ANDROMEDA.pos, R: 0.07 },
+      { id: 'm87', pos: BLACK_HOLES[2].pos, R: 0.12 },
+    ], { scale: this.u.uScale, pr: this.u.uPr, weight: this.u.uWeight, min: 60, max: 480, mult: 2.2, gain: 1.0 });
+    this.root.add(this.halo);
   }
+
+  setGlow(map) { this.halo.setGlow(map); }
 
   update(frame) {
     this.root.position.set(-frame.pos.x, -frame.pos.y, -frame.pos.z);

@@ -6,6 +6,9 @@ export class Input {
     this.hover = null;
     this.touch = false;
     this.pinchDist = 0;
+    // wheel gestures: a gap of 150ms or more starts a new one
+    this.lastWheel = -1e9; this.gestureStart = 0;
+    this.pendingWheel = 0;
     el.addEventListener('wheel', e => this.onWheel(e), { passive: false });
     el.addEventListener('pointerdown', e => this.onDown(e));
     window.addEventListener('pointermove', e => this.onMove(e));
@@ -30,8 +33,24 @@ export class Input {
     // trackpad pinch arrives as ctrl+wheel
     const k = e.ctrlKey ? 0.012 : 0.0022;
     dy = Math.max(-240, Math.min(240, dy));
-    this.h.zoom(dy * k, 'wheel');
+    const now = performance.now();
+    if (now - this.lastWheel >= 150) this.gestureStart = now;
+    this.lastWheel = now;
+    // momentum from a gesture that began before the last selection is ignored
+    if (this.h.wheelGate && !this.h.wheelGate(this.gestureStart)) return;
+    this.pendingWheel += dy * k;
   }
+
+  // release wheel input over a few frames so that a stepped mouse wheel glides
+  tick(dt) {
+    const p = this.pendingWheel;
+    if (p === 0) return;
+    const take = Math.abs(p) < 2e-4 ? p : p * (1 - Math.exp(-dt / 0.045));
+    this.pendingWheel -= take;
+    this.h.zoom(take, 'wheel');
+  }
+
+  clearWheel() { this.pendingWheel = 0; }
 
   onDown(e) {
     this.touch = e.pointerType === 'touch';

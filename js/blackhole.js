@@ -14,7 +14,7 @@ uniform samplerCube uEnv; uniform float uEnvReady; uniform sampler2D tScene; uni
 uniform vec3 uCam; uniform vec3 uRight; uniform vec3 uUp; uniform vec3 uFwd; uniform float uTanHalf; uniform float uAspect;
 uniform float uTime; uniform float uDisc; uniform float uDiscIn; uniform float uDiscOut; uniform float uDiscGain;
 uniform vec4 uComp; uniform float uFade; uniform float uEnvGain; uniform vec3 uTint; uniform float uSteps; uniform float uJet;
-uniform mat3 uEnvRot;
+uniform mat3 uEnvRot; uniform float uGlow;
 varying vec2 vUv;
 ${NOISE}
 ${STARFIELD}
@@ -151,6 +151,11 @@ void main(){
     float j = exp(-rad / (2.0 + abs(along) * 0.08)) * smoothstep(4.0, 30.0, abs(along)) * exp(-abs(along) / 400.0);
     col += vec3(0.55, 0.7, 1.0) * j * uJet * (tca > 0.0 ? 1.0 : 0.0);
   }
+  // a breath of warm light just outside the shadow's edge (impact parameter 2.6)
+  if (uGlow > 0.001){
+    float e = max(b - 2.62, 0.0);
+    col += vec3(0.815, 0.579, 0.275) * uGlow * smoothstep(2.35, 2.75, b) * (exp(-e / 0.7) * 0.55 + exp(-e / 4.0) * 0.18);
+  }
   gl_FragColor = vec4(col * uTint * (1.0 - uFade), 1.0);
 }`;
 
@@ -175,7 +180,7 @@ export class BlackHole {
         uCam: { value: new THREE.Vector3() }, uRight: { value: new THREE.Vector3() }, uUp: { value: new THREE.Vector3() }, uFwd: { value: new THREE.Vector3() },
         uTanHalf: { value: 0.46 }, uAspect: { value: 1 }, uTime: { value: 0 }, uDisc: { value: 1 }, uDiscIn: { value: 3 }, uDiscOut: { value: 16 },
         uDiscGain: { value: 2 }, uComp: { value: new THREE.Vector4() }, uFade: { value: 0 }, uEnvGain: { value: 1 }, uTint: { value: new THREE.Vector3(1, 1, 1) },
-        uSteps: { value: 360 }, uJet: { value: 0 }, uEnvRot: { value: new THREE.Matrix3() },
+        uSteps: { value: 360 }, uJet: { value: 0 }, uEnvRot: { value: new THREE.Matrix3() }, uGlow: { value: 0 },
       },
       vertexShader: FS_VERT, fragmentShader: frag, depthTest: false, depthWrite: false,
     });
@@ -184,11 +189,11 @@ export class BlackHole {
     this.time = 0;
 
     const ctl = app.ctl;
-    ctl.on('fallPush', (over) => {
+    ctl.on('fallPush', (over, vD) => {
       const t = ctl.focus?.t;
       if (!t || t.group !== 'bh' || this.fall) return;
       ctl.mode = 'fall';
-      this.fall = { depth: 0.002, v: Math.min(0.25, over * 0.6), exiting: false, look: 0, held: 0 };
+      this.fall = { depth: 0.002, v: Math.min(0.5, Math.max(0.03, -(vD || 0) * 0.136) + over * 0.6), exiting: false, look: 0, held: 0 };
     });
     ctl.on('fallInput', (kind, v) => {
       if (!this.fall) return;
@@ -248,8 +253,11 @@ export class BlackHole {
     const local = app.ctl.posIn(t, cfg.layer);
     // clear the faces
     for (let i = 0; i < 6; i++) { r.setRenderTarget(this.cubeRT, i); r.setClearColor(0, 1); r.clear(true, true, false); }
-    const saved = { w: layer.weight.value };
+    const saved = { w: layer.weight.value, halo: layer.halo?.visible, ga: layer.glowU ? [layer.glowU.uGA0.value, layer.glowU.uGA1.value] : null };
     layer.weight.value = 1;
+    // no hover light in the captured sky
+    if (layer.halo) layer.halo.visible = false;
+    if (layer.glowU) { layer.glowU.uGA0.value = 0; layer.glowU.uGA1.value = 0; }
     const frame = { pos: local, dist: 1e-9, offset: new THREE.Vector3(0, 0, 1), near: null, wake: 0, hide: null };
     layer.update(frame, 0);
     const u = layer.u;
@@ -268,6 +276,8 @@ export class BlackHole {
     r.autoClear = ac;
     if (u) { u.uScale.value = savedScale; u.uNear.value = savedNear; u.uMaxPx.value = savedMax; }
     layer.weight.value = saved.w;
+    if (layer.halo) layer.halo.visible = saved.halo;
+    if (saved.ga) { layer.glowU.uGA0.value = saved.ga[0]; layer.glowU.uGA1.value = saved.ga[1]; }
     this.envFor = id;
     this.mat.uniforms.uEnvReady.value = 1;
   }
@@ -308,6 +318,7 @@ export class BlackHole {
     U.uDisc.value = cfg.disc; U.uDiscIn.value = cfg.din || 3; U.uDiscOut.value = cfg.dout || 16; U.uDiscGain.value = cfg.gain || 2;
     U.uEnvGain.value = cfg.envGain; U.uTint.value.set(...cfg.tint); U.uJet.value = cfg.jet || 0;
     U.uFade.value = fade;
+    U.uGlow.value = this.fall ? 0 : (this.glow || 0) * (cfg.comp ? 0.3 : 1);
     const sceneMix = this.fall ? 0 : clamp(1 - (bh.w - 0.6) / 0.4, 0, 1);
     U.uSceneMix.value = this.cover(f) ? 0 : sceneMix;
     U.tScene.value = src;
@@ -319,7 +330,8 @@ export class BlackHole {
     const r = rel.length();
     U.uSteps.value = r < 3 ? 520 : app.quality < 0.8 ? 260 : 380;
     const want = app.quality < 0.75 ? 0.55 : r < 4 ? 0.65 : 0.75;
-    if (Math.abs(want - this.scale) > 0.01) { this.scale = want; this.setSize(this.W, this.H); }
+    // never change picture quality in the middle of a flight
+    if (app.ctl.mode !== 'flight' && Math.abs(want - this.scale) > 0.01) { this.scale = want; this.setSize(this.W, this.H); }
     this.fs.render(app.renderer, this.target);
     return this.target.texture;
   }

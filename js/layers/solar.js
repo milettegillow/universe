@@ -30,7 +30,7 @@ const planetFrag = /* glsl */`
 uniform sampler2D map; uniform sampler2D nightMap; uniform float uReady;
 uniform vec3 uSun; uniform vec3 uAtmo; uniform float uAtmoStrength; uniform vec3 uTint; uniform vec3 uFallback;
 uniform float uWeight; uniform float uEarth; uniform float uRinged; uniform vec3 uCenter; uniform vec3 uRingN; uniform float uRadius;
-uniform sampler2D ringTex; uniform float uTime; uniform float uGas; uniform float uHaze; uniform vec3 uHazeCol;
+uniform sampler2D ringTex; uniform float uTime; uniform float uGas; uniform float uHaze; uniform vec3 uHazeCol; uniform float uGlow;
 varying vec3 vN; varying vec3 vP; varying vec2 vUv; varying vec3 vObjN;
 void main(){
   vec3 N = normalize(vN); vec3 L = normalize(uSun - vP); vec3 V = normalize(cameraPosition - vP);
@@ -63,6 +63,8 @@ void main(){
   float lit = smoothstep(-0.25, 0.45, ndl);
   col = mix(col, uAtmo * lit * 1.2, clamp(rim * 0.85 * uAtmoStrength, 0.0, 0.9));
   col += uAtmo * lit * pow(1.0 - ndv, 1.5) * 0.08 * uAtmoStrength;
+  // warm light, when hovered or breathing
+  col = col * (1.0 + 0.16 * uGlow) + vec3(0.815, 0.579, 0.275) * uGlow * (pow(1.0 - ndv, 2.5) * 0.45 + 0.02);
   gl_FragColor = vec4(col * uWeight, 1.0);
 }`;
 
@@ -98,6 +100,25 @@ void main(){
   gl_FragColor = vec4(uAtmo * g * 1.3 * uWeight, 1.0);
 }`;
 
+// soft warm light around a body's edge: falls away from the limb, never a line
+const haloFrag = /* glsl */`
+uniform vec3 uCenter; uniform float uR; uniform float uGlow; uniform float uWeight; uniform float uGain; uniform vec3 uSun; uniform float uLitMix;
+varying vec3 vP;
+void main(){
+  vec3 ro = cameraPosition; vec3 rd = normalize(vP - ro);
+  vec3 oc = uCenter - ro; float tc = dot(oc, rd);
+  if (tc < 0.0) discard;
+  float h = length(ro + rd * tc - uCenter);
+  float x = max(h - uR, 0.0) / uR;
+  float g = exp(-x * 4.5) * 0.3 + exp(-x * 1.7) * 0.085;
+  g *= smoothstep(0.0, 0.25, 3.0 - h / uR);
+  // gathered towards the lit side, like light rather than a line drawn round it
+  vec3 n = normalize(ro + rd * tc - uCenter);
+  float lit = 0.4 + 0.6 * smoothstep(-0.7, 0.8, dot(n, normalize(uSun - uCenter + vec3(1e-6))));
+  g *= mix(1.0, lit, uLitMix);
+  gl_FragColor = vec4(vec3(0.815, 0.579, 0.275) * g * uGlow * uGain * uWeight, 1.0);
+}`;
+
 const ringVert = /* glsl */`
 varying vec3 vP; varying float vR;
 uniform float uInner; uniform float uOuter;
@@ -122,7 +143,7 @@ void main(){
 }`;
 
 const sunFrag = /* glsl */`
-uniform sampler2D map; uniform float uReady; uniform float uTime; uniform float uWeight;
+uniform sampler2D map; uniform float uReady; uniform float uTime; uniform float uWeight; uniform float uGlow;
 varying vec3 vN; varying vec3 vP; varying vec2 vUv; varying vec3 vObjN;
 ${NOISE}
 void main(){
@@ -135,19 +156,20 @@ void main(){
   float limb = 0.35 + 0.65 * pow(mu, 0.55);
   vec3 col = c * limb * vec3(5.2, 3.6, 2.1);
   col += vec3(1.0, 0.55, 0.2) * pow(1.0 - mu, 3.0) * 2.0;
+  col *= 1.0 + 0.12 * uGlow;
   gl_FragColor = vec4(col * uWeight, 1.0);
 }`;
 
 const glowVert = /* glsl */`
-attribute float aSize; attribute vec3 aColor; attribute float aRadius;
+attribute float aSize; attribute vec3 aColor; attribute float aRadius; attribute float aGlow;
 uniform float uScale; uniform float uWeight; varying vec3 vC; varying float vA;
 void main(){
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
   gl_Position = projectionMatrix * mv;
   float projR = aRadius * uScale / max(1e-6, -mv.z);
-  vA = smoothstep(5.0, 1.2, projR) * uWeight;
-  vC = aColor;
-  gl_PointSize = aSize;
+  vA = max(smoothstep(5.0, 1.2, projR), aGlow * 0.7 * smoothstep(40.0, 4.0, projR)) * uWeight;
+  vC = mix(aColor, vec3(0.815, 0.579, 0.275) * 1.6, 0.55 * aGlow) * (1.0 + 0.6 * aGlow);
+  gl_PointSize = aSize * (1.0 + 1.8 * aGlow);
 }`;
 const glowFrag = /* glsl */`
 varying vec3 vC; varying float vA;
@@ -223,7 +245,7 @@ export class SolarLayer {
       const col = PLANET_COLOURS[b.id] || [1, 0.8, 0.5];
       if (b.kind === 'sun') {
         mat = new THREE.ShaderMaterial({
-          uniforms: { map: { value: tex }, uReady: { value: 0 }, uTime: this.time, uWeight: this.weight },
+          uniforms: { map: { value: tex }, uReady: { value: 0 }, uTime: this.time, uWeight: this.weight, uGlow: { value: 0 } },
           vertexShader: planetVert, fragmentShader: sunFrag,
         });
       } else {
@@ -235,6 +257,7 @@ export class SolarLayer {
             uWeight: this.weight, uEarth: { value: b.id === 'earth' ? 1 : 0 }, uRinged: { value: b.rings ? 1 : 0 },
             uCenter: { value: new THREE.Vector3() }, uRingN: { value: new THREE.Vector3(0, 1, 0) }, uRadius: { value: R },
             ringTex: { value: ringTex }, uTime: this.time, uGas: { value: 0 }, uHaze: { value: b.haze || 0 }, uHazeCol: { value: new THREE.Vector3(...(b.hazeCol || [0, 0, 0])) },
+            uGlow: { value: 0 },
           },
           vertexShader: planetVert, fragmentShader: planetFrag,
         });
@@ -242,7 +265,20 @@ export class SolarLayer {
       const mesh = new THREE.Mesh(sphere, mat);
       mesh.scale.setScalar(R);
       tilt.add(mesh);
-      const entry = { data: b, R, holder, tilt, mesh, mat, tex, pos: new THREE.Vector3(), colour: col, extras: [] };
+      const entry = { data: b, R, holder, tilt, mesh, mat, tex, pos: new THREE.Vector3(), colour: col, extras: [], glow: 0 };
+      {
+        const hm = new THREE.ShaderMaterial({
+          uniforms: { uCenter: { value: new THREE.Vector3() }, uR: { value: R }, uGlow: { value: 0 }, uWeight: this.weight, uGain: { value: b.kind === 'sun' ? 1.4 : 1.15 }, uSun: this.sunWorld, uLitMix: { value: b.kind === 'sun' ? 0 : 1 } },
+          vertexShader: atmoVert, fragmentShader: haloFrag, side: THREE.BackSide, transparent: true, depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        });
+        const halo = new THREE.Mesh(sphere, hm);
+        halo.scale.setScalar(R * 3.0);
+        halo.renderOrder = 4;
+        halo.visible = false;
+        holder.add(halo);
+        entry.halo = halo; entry.haloMat = hm;
+      }
 
       if (b.id === 'earth') {
         const ct = texture('earth-clouds', { priority: 9 });
@@ -310,6 +346,7 @@ export class SolarLayer {
     gg.setAttribute('aSize', new THREE.BufferAttribute(new Float32Array(ids.map(id => (this.bodies.get(id).data.kind === 'planet' ? 9 : 5) * Math.min(1.5, devicePixelRatio))), 1));
     gg.setAttribute('aColor', new THREE.BufferAttribute(new Float32Array(ids.flatMap(id => this.bodies.get(id).colour)), 3));
     gg.setAttribute('aRadius', new THREE.BufferAttribute(new Float32Array(ids.map(id => this.bodies.get(id).R)), 1));
+    gg.setAttribute('aGlow', new THREE.BufferAttribute(new Float32Array(ids.length), 1));
     this.glowScale = { value: 500 };
     this.glow = new THREE.Points(gg, new THREE.ShaderMaterial({
       uniforms: { uScale: this.glowScale, uWeight: this.weight }, vertexShader: glowVert, fragmentShader: glowFrag,
@@ -425,6 +462,10 @@ export class SolarLayer {
       e.mat.uniforms.uReady.value = ready;
       if (e.clouds) e.clouds.material.uniforms.uReady.value = e.cloudTex.userData.ready ? 1 : 0;
       if (e.atmo) e.atmo.uniforms.uCenter.value.copy(e.pos).add(off);
+      e.haloMat.uniforms.uCenter.value.copy(e.pos).add(off);
+      e.haloMat.uniforms.uGlow.value = e.glow;
+      e.halo.visible = e.glow > 0.002;
+      e.mat.uniforms.uGlow.value = e.glow;
       if (e.ring) {
         e.ringMat.uniforms.uReady.value = e.ringTex.userData.ready ? 1 : 0;
         e.ringMat.uniforms.uCenter.value.copy(e.pos).add(off);
@@ -436,8 +477,9 @@ export class SolarLayer {
     }
     // glows
     const gp = this.glow.geometry.attributes.position;
-    this.glowIds.forEach((id, i) => { const p = this.bodies.get(id).pos; gp.setXYZ(i, p.x, p.y, p.z); });
-    gp.needsUpdate = true;
+    const ga = this.glow.geometry.attributes.aGlow;
+    this.glowIds.forEach((id, i) => { const e = this.bodies.get(id), p = e.pos; gp.setXYZ(i, p.x, p.y, p.z); ga.setX(i, e.glow); });
+    gp.needsUpdate = true; ga.needsUpdate = true;
     // dust
     this.dustPlanets.forEach((p, i) => { this.dustU.uAngle.value[i] = this.angleOf(p, days); });
     this.wake.value = frame.wake ?? 0;
@@ -455,6 +497,9 @@ export class SolarLayer {
     c.updateProjectionMatrix();
     this.glowScale.value = (this.renderH || 800) * 0.5 / Math.tan(fov * Math.PI / 360);
   }
+
+  // eased glow per body, from 0 to 1
+  setGlow(map) { for (const [id, e] of this.bodies) e.glow = map.get(id) || 0; }
 
   targets() {
     const out = [];

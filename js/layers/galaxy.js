@@ -1,6 +1,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { spiralGroup, makeUniforms } from './spiral.js';
 import { FRAMES } from '../data.js';
+import { makeHalo } from './halo.js';
 
 // The Milky Way, in thousands of light years. Galactic centre at the origin, Sun at FRAMES.sunInGalaxy.
 export class GalaxyLayer {
@@ -21,7 +22,11 @@ export class GalaxyLayer {
     }, this.u);
     this.root.add(this.galaxy);
     this.sun = new THREE.Vector3(...FRAMES.sunInGalaxy);
+    this.halo = makeHalo([{ id: 'sagittarius-a', pos: [0, 0, 0], R: 0.6 }], { scale: this.u.uScale, pr: this.u.uPr, weight: this.u.uWeight, min: 70, max: 220, mult: 2.0, gain: 1.1 });
+    this.root.add(this.halo);
   }
+
+  setGlow(map) { this.halo.setGlow(map); }
 
   update(frame) {
     this.root.position.set(-frame.pos.x, -frame.pos.y, -frame.pos.z);

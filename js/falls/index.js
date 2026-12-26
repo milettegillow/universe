@@ -65,7 +65,8 @@ export class Falls {
     ctl.on('fallPush', (over, vD) => {
       const t = ctl.focus?.t;
       if (!t || t.group !== 'solar' || !WORLDS[t.id] || this.active) return;
-      this.begin(t, Math.min(0.3, -vD * 0.12 + over));
+      // carry the zoom speed straight on: focus zoom is 2.2 per input, the fall 0.3
+      this.begin(t, Math.min(0.6, Math.max(0.03, -vD * 0.136) + over));
     });
     ctl.on('fallInput', (kind, v) => {
       const F = this.active; if (!F || F.exiting) return;

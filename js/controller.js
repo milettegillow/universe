@@ -186,7 +186,8 @@ export class Controller {
 
   // ---- focus --------------------------------------------------------------------
   focusLequiv(t, d) {
-    if (t.group === 'solar') return SOLAR_CURVE.inv(Math.log10(d));
+    // d as displayed: roam stands back by viewScale too, so the two agree
+    if (t.group === 'solar') return SOLAR_CURVE.inv(Math.log10(d / this.viewScale));
     if (t.group === 'star') return Math.max(15.6, Math.log10(this.realDist(t, d)));
     if (t.group === 'exo') return 16.0;
     if (t.group === 'bh') return t.id === 'gaia-bh21' ? 16.6 : t.id === 'sagittarius-a' ? 20.7 : 23.8;
@@ -195,10 +196,8 @@ export class Controller {
   }
 
   focusFrame(f, fs) {
-    const t = fs.t, d0 = Math.exp(fs.logD);
-    // on narrow screens, keep the body inside the frame by standing a little further back
-    const R0 = t.group === 'solar' ? t.R : t.group === 'galaxy' ? 0 : 1;
-    const d = R0 + (d0 - R0) * this.viewScale;
+    const t = fs.t;
+    const d = this.shownD(t, Math.exp(fs.logD));
     f.L = this.focusLequiv(t, d);
     f.yaw = fs.yaw; f.pitch = fs.pitch;
     const realM = this.realDist(t, d);
@@ -229,6 +228,12 @@ export class Controller {
     return f;
   }
 
+  // on narrow screens, keep the body inside the frame by standing a little further back
+  shownD(t, d0) {
+    const R0 = t.group === 'solar' ? t.R : t.group === 'galaxy' ? 0 : 1;
+    return R0 + (d0 - R0) * this.viewScale;
+  }
+
   defaultFocus(t) {
     const [mn, mx, def] = RANGES[t.group](t);
     const R = t.group === 'solar' ? t.R : 1;
@@ -257,14 +262,29 @@ export class Controller {
   sourceRoam(r) { return { kind: 'roam', r: { ...r } }; }
   sourceFocus(fs) { return { kind: 'focus', fs }; }
 
-  sourceFrame(src, f) { return src.kind === 'roam' ? this.roamFrame(f, src.r) : this.focusFrame(f, src.fs); }
-  sourceL(src) { return src.kind === 'roam' ? src.r.L : this.focusLequiv(src.fs.t, Math.exp(src.fs.logD)); }
+  sourceSnap(real) { return { kind: 'snap', f: copyFrame(emptyFrame(), this.frame), real }; }
+
+  sourceFrame(src, f) {
+    if (src.kind === 'snap') return copyFrame(f, src.f);
+    return src.kind === 'roam' ? this.roamFrame(f, src.r) : this.focusFrame(f, src.fs);
+  }
+  sourceL(src) {
+    if (src.kind === 'snap') return src.f.L;
+    return src.kind === 'roam' ? src.r.L : this.focusLequiv(src.fs.t, this.shownD(src.fs.t, Math.exp(src.fs.logD)));
+  }
   sourceCentre(src, L, layer) {
+    if (src.kind === 'snap') return src.f.layers[layer].pos.clone();
     if (src.kind === 'roam') return this.roamCentre(src.r.L, layer);
     return this.posIn(src.fs.t, layer);
   }
+  sourceSolar(src) {
+    if (src.kind === 'snap') return src.f.L < 14;
+    if (src.kind === 'roam') return src.r.L < 14;
+    return src.fs.t.group === 'solar';
+  }
   sourceReal(src) {
     // approximate real position (ly, galactic frame) and, for solar bodies, heliocentric metres
+    if (src.kind === 'snap') return { real: src.real.real.clone(), solar: src.real.solar };
     if (src.kind === 'roam') {
       const L = src.r.L;
       const wgc = smoothstep(20.3, 21.4, L);
@@ -289,8 +309,11 @@ export class Controller {
     const La = this.sourceL(from), Lb = this.sourceL(to);
     let Lp = Math.max(La, Lb, this.separationL(from, to));
     const total = (Lp - La) + (Lp - Lb);
-    const dur = opts.duration ?? clamp(3.4 + total * 0.22, 4, 7);
-    this.flight = { from, to, La, Lb, Lp, t: 0, dur, h: total > 0.01 ? clamp((Lp - La) / total, 0.22, 0.78) : 0.5, onDone: opts.onDone, reduced: this.reducedMotion };
+    // within the solar system, flights are short
+    const local = this.sourceSolar(from) && this.sourceSolar(to);
+    const dur = opts.duration ?? (local ? clamp(2.5 + total * 0.12, 2.5, 3.5) : clamp(3.4 + total * 0.22, 4, 7));
+    this.flight = { from, to, La, Lb, Lp, t: 0, dur, h: total > 0.01 ? clamp((Lp - La) / total, 0.22, 0.78) : 0.5, onDone: opts.onDone, reduced: this.reducedMotion,
+      speed: 1, hurry: 0, out: 0 };
     if (this.reducedMotion) this.flight.dur = 1.2;
     this.mode = 'flight';
     this.emit('flight', to);
@@ -323,17 +346,42 @@ export class Controller {
   flyTo(id, opts = {}) {
     const t = this.targets.get(id);
     if (!t) return;
-    if (this.mode === 'roam' || (this.mode === 'flight' && this.flight?.to.kind === 'roam')) this.savedRoam = { ...this.roam, vL: 0, vyaw: 0, vpitch: 0 };
+    if (this.mode === 'roam') this.savedRoam = { ...this.roam, vL: 0, vyaw: 0, vpitch: 0 };
+    else if (this.mode === 'flight' && this.flight?.to.kind === 'roam') this.savedRoam = { ...this.flight.to.r, vL: 0, vyaw: 0, vpitch: 0 };
     const from = this.currentSource();
+    if (this.focus && this.mode !== 'flight') this.emit('leave');
+    this.focus = null;
     const fs = this.defaultFocus(t);
     fs.life = !!opts.life;
-    this.startFlight(from, this.sourceFocus(fs), { onDone: () => { this.mode = 'focus'; this.focus = fs; this.emit('arrive', t, fs); } });
+    this.selectedAt = performance.now();
+    this.startFlight(from, this.sourceFocus(fs), { onDone: () => { this.mode = 'focus'; this.focus = fs; this.arrived(fs); this.emit('arrive', t, fs); } });
+  }
+
+  // the moment a body is reached: let gravity take hold, gently
+  arrived(fs) {
+    fs.arriveT = 0;
+    fs.drift = !this.reducedMotion && this.canFall(fs.t) && !fs.auto;
+    fs.driftW = fs.drift ? 1 : 0;
+    // ease off well before the body fills the screen, and never as far as the fall
+    fs.driftTo = Math.max(fs.minD + 0.3, fs.logD - (fs.t.group === 'bh' ? 0.15 : 0.26));
+    fs.breath = this.canFall(fs.t);
+  }
+
+  // the id of the body that is selected, or being flown to
+  get selectedId() {
+    if (this.mode === 'flight') return this.flight?.to.kind === 'focus' ? this.flight.to.fs.t.id : null;
+    return this.focus ? this.focus.t.id : null;
   }
 
   currentSource() {
     if (this.mode === 'focus' && this.focus) return this.sourceFocus(this.focus);
     if (this.mode === 'fall' && this.focus) return this.sourceFocus(this.focus);
-    if (this.mode === 'flight' && this.flight) return this.flight.to;
+    if (this.mode === 'flight' && this.flight) {
+      // start from exactly what is on screen now
+      const fl = this.flight, u = fl.t / fl.dur;
+      return this.sourceSnap(this.sourceReal(u > 0.5 ? fl.to : fl.from));
+    }
+    if (this.settle) return this.sourceSnap(this.sourceReal(this.sourceRoam(this.roam)));
     return this.sourceRoam(this.roam);
   }
 
@@ -353,16 +401,18 @@ export class Controller {
     this.savedRoam = { ...this.roam };
     this.focus = this.defaultFocus(t);
     this.mode = 'focus';
+    this.selectedAt = performance.now();
+    this.arrived(this.focus);
     this.emit('arrive', t, this.focus);
     return true;
   }
 
-  interruptFlight() {
+  interruptFlight(vL = 0) {
     if (this.mode !== 'flight' || !this.flight) return;
     const snap = copyFrame(emptyFrame(), this.frame);
     this.roam.L = clamp(snap.L, LMIN, LMAX);
     this.roam.yaw = snap.yaw; this.roam.pitch = snap.pitch;
-    this.roam.vL = 0;
+    this.roam.vL = vL;
     this.flight = null;
     this.focus = null;
     this.mode = 'roam';
@@ -375,6 +425,20 @@ export class Controller {
   input(kind, v) {
     this.lastInput = performance.now();
     if (this.mode === 'flight') {
+      const fl = this.flight;
+      if (fl.to.kind === 'focus') {
+        // flying to a body: zooming in hurries it along, dragging steers the arrival, only a deliberate pull out cancels
+        const fs = fl.to.fs;
+        if (kind === 'zoom') {
+          fs.zoomed = true;
+          if (v < 0) { fl.hurry += -v; fl.out = 0; fs.vD += v * 2.2 * this.inGain(fs.t); }
+          else {
+            fl.out += v;
+            if (fl.out > 0.32) this.interruptFlight(fl.out);
+          }
+        } else if (kind === 'drag') { fs.vyaw -= v[0] * 0.006; fs.vpitch += v[1] * 0.0045; }
+        return;
+      }
       if (kind === 'zoom' || kind === 'drag') this.interruptFlight();
       else return;
     }
@@ -383,8 +447,8 @@ export class Controller {
       if (kind === 'drag') { this.roam.vyaw -= v[0] * 0.0045; this.roam.vpitch += v[1] * 0.0035; this.lastDrag = performance.now(); }
     } else if (this.mode === 'focus') {
       const f = this.focus;
-      if (kind === 'zoom') f.vD += v * 2.2;
-      if (kind === 'drag') { f.vyaw -= v[0] * 0.006; f.vpitch += v[1] * 0.0045; }
+      if (kind === 'zoom') { f.vD += v * 2.2 * (v < 0 ? this.inGain(f.t) : 1); f.zoomed = true; f.touched = true; }
+      if (kind === 'drag') { f.vyaw -= v[0] * 0.006; f.vpitch += v[1] * 0.0045; f.touched = true; }
     } else if (this.mode === 'fall') {
       this.emit('fallInput', kind, v);
     }
@@ -396,6 +460,7 @@ export class Controller {
     if (this.mode === 'roam') {
       const r = this.roam;
       r.L += r.vL * dt; r.vL *= Math.exp(-dt * 3.2);
+      if (r.L < LMIN && r.vL < 0 && !this.settle) { this.selectEarth(); return this.update(0); }
       if (r.L < LMIN) { r.L = LMIN + (r.L - LMIN) * 0.6; r.vL *= 0.3; }
       if (r.L > LMAX) { r.L = LMAX + (r.L - LMAX) * 0.6; r.vL *= 0.3; }
       r.yaw = wrapAngle(r.yaw + r.vyaw * dt); r.vyaw *= Math.exp(-dt * 3.5);
@@ -416,21 +481,49 @@ export class Controller {
     } else if (this.mode === 'focus' || this.mode === 'fall') {
       const f = this.focus;
       if (this.mode === 'focus') {
+        f.arriveT = (f.arriveT || 0) + dt;
+        // as if gravity has hold of you: a very slow drift in, which any input takes over from
+        if (f.drift) {
+          if (f.touched) f.driftW *= Math.exp(-dt * 3);
+          const k = smoothstep(0.4, 3.5, f.arriveT) * f.driftW;
+          if (f.logD > f.driftTo) f.logD += (f.driftTo - f.logD) * (1 - Math.exp(-dt * 0.1)) * k;
+        }
         f.logD += f.vD * dt; f.vD *= Math.exp(-dt * 3.4);
         if (f.logD < f.minD) {
           const over = f.minD - f.logD;
           f.logD = f.minD;
+          // keep the speed: the fall carries it on
           if (f.vD < 0 && this.canFall(f.t)) this.emit('fallPush', over, f.vD);
-          f.vD *= 0.2;
+          if (this.mode === 'focus') f.vD *= 0.2;
         }
-        if (f.logD > f.maxD) { f.logD = f.maxD + (f.logD - f.maxD) * 0.6; f.vD *= 0.3; }
+        if (f.auto && f.vD > 0 && f.logD > f.autoD + 0.004) { this.releaseEarth(); return this.update(0); }
+        if (f.logD > f.maxD) {
+          // a continued push outwards lets go, like the x
+          f.push = (f.push || 0) + Math.max(0, f.vD) * dt + (f.logD - f.maxD) * dt * 2;
+          f.logD = f.maxD + (f.logD - f.maxD) * 0.6; f.vD *= 0.3;
+          if (f.push > 0.09 && f.vD > 0.02) { f.push = 0; this.back(); return this.frame; }
+        } else f.push = 0;
       }
       f.yaw = wrapAngle(f.yaw + f.vyaw * dt); f.vyaw *= Math.exp(-dt * 3.5);
       f.pitch = clamp(f.pitch + f.vpitch * dt, -1.35, 1.35); f.vpitch *= Math.exp(-dt * 3.5);
       this.focusFrame(this.frame, f);
     } else if (this.mode === 'flight') {
       const fl = this.flight;
-      fl.t += dt;
+      // a scroll inwards hurries the flight along
+      fl.hurry *= Math.exp(-dt * 2.5);
+      const want = 1 + Math.min(1.6, fl.hurry * 2.5);
+      fl.speed += (want - fl.speed) * (1 - Math.exp(-dt * 5));
+      fl.out *= Math.exp(-dt * 1.5);
+      fl.t += dt * fl.speed;
+      if (fl.to.kind === 'focus') {
+        // the destination keeps any zoom or drag made on the way, so arrival carries straight on
+        const fs = fl.to.fs;
+        fs.logD += fs.vD * dt; fs.vD *= Math.exp(-dt * 3.4);
+        if (fs.logD < fs.minD) { fs.logD = fs.minD; if (!this.canFall(fs.t)) fs.vD *= 0.2; }
+        if (fs.logD > fs.maxD) { fs.logD = fs.maxD; fs.vD = 0; }
+        fs.yaw = wrapAngle(fs.yaw + fs.vyaw * dt); fs.vyaw *= Math.exp(-dt * 3.5);
+        fs.pitch = clamp(fs.pitch + fs.vpitch * dt, -1.35, 1.35); fs.vpitch *= Math.exp(-dt * 3.5);
+      }
       this.flightFrame(this.frame, fl);
       if (fl.t >= fl.dur) { this.flight = null; fl.onDone && fl.onDone(); }
     }
@@ -438,6 +531,43 @@ export class Controller {
   }
 
   canFall(t) { return t.group === 'solar' || t.group === 'bh'; }
+
+  // scrolling in towards a world you can fall into carries a little further, so one gesture is enough
+  inGain(t) { return t.group === 'bh' ? 2.35 : this.canFall(t) ? 1.8 : 1; }
+
+  // closest to home in roam: Earth is selected from exactly this view, so the next scroll falls in
+  selectEarth() {
+    const r = this.roam, t = this.targets.get('earth');
+    const L = LMIN;
+    const dRoam = Math.pow(10, SOLAR_CURVE.at(L)) * this.viewScale;
+    const d0 = t.R + (dRoam - t.R) / this.viewScale;
+    const fs = this.defaultFocus(t);
+    fs.yaw = r.yaw; fs.pitch = r.pitch; fs.vyaw = r.vyaw; fs.vpitch = r.vpitch;
+    fs.logD = Math.log(d0);
+    fs.auto = true; fs.autoD = fs.logD; fs.zoomed = true;
+    // carry the speed: d(ln d)/dL along the curve, and the focus zoom is 2.2 times the roam zoom
+    const slope = Math.log(10) * (SOLAR_CURVE.at(L + 0.01) - SOLAR_CURVE.at(L - 0.01)) / 0.02;
+    fs.vD = r.vL * slope * dRoam / (dRoam - t.R + t.R * this.viewScale);
+    this.savedRoam = { ...r, L, vL: 0, vyaw: 0, vpitch: 0 };
+    r.L = L; r.vL = 0;
+    this.focus = fs;
+    this.mode = 'focus';
+    this.selectedAt = performance.now();
+    this.arrived(fs);
+    this.emit('arrive', t, fs);
+  }
+  releaseEarth() {
+    const fs = this.focus, t = fs.t, r = this.roam;
+    const d = this.shownD(t, Math.exp(fs.logD));
+    r.L = Math.max(LMIN, SOLAR_CURVE.inv(Math.log10(d / this.viewScale)));
+    const slope = Math.log(10) * (SOLAR_CURVE.at(r.L + 0.01) - SOLAR_CURVE.at(r.L - 0.01)) / 0.02;
+    r.vL = fs.vD * (d - t.R + t.R * this.viewScale) / d / slope;
+    r.yaw = fs.yaw; r.pitch = fs.pitch; r.vyaw = fs.vyaw; r.vpitch = fs.vpitch;
+    this.focus = null;
+    this.mode = 'roam';
+    this.emit('leave');
+    this.emit('roam');
+  }
 }
 
 export { starsToReal, realToStars, GC_STARS, SUN_REAL, anglesFrom };

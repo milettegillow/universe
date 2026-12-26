@@ -92,6 +92,8 @@ function start() {
     const avg = perf.acc / perf.n;
     perf.acc = 0; perf.n = 0;
     if (perf.cooldown > 0) return;
+    // never change picture quality in the middle of a flight
+    if (ctl.mode === 'flight') return;
     if (avg > 1 / 42 && app.quality > 0.5) { app.quality = Math.max(0.5, app.quality * 0.85); perf.cooldown = 2; perf.good = 0; resize(); }
     else if (avg < 1 / 57) { perf.good++; if (perf.good > 4 && app.quality < 1) { app.quality = Math.min(1, app.quality * 1.1); perf.good = 0; perf.cooldown = 3; resize(); } }
   }
@@ -100,8 +102,11 @@ function start() {
   let started = false;
   const firstInput = () => { if (!started) { started = true; ui.hideOpening(); } };
   let hoverAt = null;
-  new Input(canvas, {
+  let ignoreBefore = 0;
+  const input = new Input(canvas, {
     start: () => firstInput(),
+    // a scroll that began before the last click is leftover momentum
+    wheelGate: start => start >= ignoreBefore,
     zoom: (v) => { firstInput(); ctl.input('zoom', v); },
     drag: (dx, dy) => { firstInput(); ctl.input('drag', [dx, dy]); },
     hover: p => { hoverAt = p; },
@@ -109,8 +114,10 @@ function start() {
       firstInput();
       const hit = pick(x, y, type === 'touch' ? 1.6 : 1);
       if (hit && (ctl.mode === 'roam' || ctl.mode === 'focus' || ctl.mode === 'flight')) {
-        if (ctl.mode === 'flight') ctl.interruptFlight();
-        if (ctl.focus && ctl.focus.t.id === hit.id) return;
+        // the body already selected does nothing
+        if (hit.id === ctl.selectedId) return;
+        ignoreBefore = performance.now();
+        input.clearWheel();
         ctl.flyTo(hit.id);
       }
     },
@@ -130,8 +137,9 @@ function start() {
   document.getElementById('overlay-close').addEventListener('click', closeLife);
   ui.buildLife(ctl.targets, id => {
     ui.closeOverlay(); app.dimTarget = 0;
-    if (ctl.mode === 'flight') ctl.interruptFlight();
-    if (ctl.mode === 'fall') { ext.fall?.forceExit(); }
+    if (ctl.mode === 'fall') { if (ext.fall?.active) ext.fall.forceExit(); else if (ext.bh?.fall) { ext.bh.fall = null; ctl.mode = 'focus'; } }
+    ignoreBefore = performance.now();
+    input.clearWheel();
     ctl.flyTo(id, { life: true });
   });
   ui.overlay.addEventListener('keydown', e => {
@@ -161,7 +169,7 @@ function start() {
       const rpx = R > 0 ? R / (-depth * Math.tan(app.fov * Math.PI / 360)) * innerHeight * 0.5 : 0;
       return { x: sx, y: sy, rpx };
     };
-    const focusId = ctl.focus?.t.id;
+    const focusId = ctl.selectedId;
     if (lw('solar') > 0.5) {
       const camLocal = layers.solar.camera.position.clone().add(f.layers.solar.pos);
       for (const t of layers.solar.targets()) {
@@ -211,6 +219,40 @@ function start() {
   }
 
   app.candidates = candidates;
+
+  // ---- warm light: on hover, and one slow breath after arriving somewhere you can fall into ----------
+  const glowV = new Map(), glowOut = new Map();
+  let hoverId = null;
+  function updateGlow(dt) {
+    if (hoverId && !glowV.has(hoverId)) glowV.set(hoverId, 0);
+    glowOut.clear();
+    for (const [id, v] of glowV) {
+      const nv = id === hoverId ? Math.min(1, v + dt / 0.25) : Math.max(0, v - dt / 0.5);
+      if (nv <= 0) { glowV.delete(id); continue; }
+      glowV.set(id, nv);
+      glowOut.set(id, nv * nv * (3 - 2 * nv));
+    }
+    const fs = ctl.focus;
+    if (fs && fs.breath && ctl.mode === 'focus') {
+      if (fs.zoomed) fs.breathAmp = (fs.breathAmp ?? 1) * Math.exp(-dt * 3);
+      const amp = fs.breathAmp ?? 1;
+      const t = (fs.arriveT || 0) - 1.0;
+      let b = 0;
+      if (t > 0) {
+        // the first breath over about three seconds, then a faint one every six
+        const first = t < 3.2 ? Math.pow(Math.sin(Math.PI * t / 3.2), 2) * 0.8 : 0;
+        const tt = t - 3.2;
+        const later = tt > 0 ? Math.pow(Math.sin(Math.PI * Math.min(1, (tt % 6) / 3.2)), 2) * 0.28 : 0;
+        b = Math.max(first, later) * amp;
+      }
+      if (b > 0.001) glowOut.set(fs.t.id, Math.max(glowOut.get(fs.t.id) || 0, b));
+    }
+    layers.solar.setGlow(glowOut);
+    layers.stars.setGlow(glowOut);
+    layers.galaxy.setGlow(glowOut);
+    layers.galaxies.setGlow(glowOut);
+    if (ext.bh) ext.bh.glow = fs ? glowOut.get(fs.t.id) || 0 : 0;
+  }
 
   // ---- URL: ?at=saturn ------------------------------------------------------------------
   const params = new URLSearchParams(location.search);
@@ -288,7 +330,9 @@ function start() {
     app.time += dt;
     adapt(dt);
 
+    input.tick(dt);
     const f = ctl.update(dt);
+    updateGlow(dt);
     if (ext.fall) ext.fall.update(dt, f);
     if (ext.bh) ext.bh.update(dt);
     layers.solar.advance(dt, f.rate);
@@ -332,12 +376,13 @@ function start() {
     // hover
     if (hoverAt && (ctl.mode === 'roam' || ctl.mode === 'focus') && !ui.overlayOpen) {
       const h = pick(hoverAt[0], hoverAt[1]);
+      hoverId = h ? h.id : null;
       if (h) {
         ui.lastOffset = Math.max(h.rpx, 8) + 16;
         ui.setHover(ctl.targets.get(h.id).name, h.x + ui.lastOffset, h.y);
         canvas.classList.add('pointing');
       } else { ui.setHover(null); canvas.classList.remove('pointing'); }
-    } else { ui.setHover(null); canvas.classList.remove('pointing'); }
+    } else { hoverId = null; ui.setHover(null); canvas.classList.remove('pointing'); }
 
     updateText(dt, now);
   }
