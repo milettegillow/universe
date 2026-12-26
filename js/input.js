@@ -1,4 +1,8 @@
 // Pointer, wheel, pinch and keyboard input. Tells drags apart from clicks.
+const IS_MAC = /mac/i.test(navigator.userAgentData?.platform || navigator.platform || '');
+// Safari says outright whether the direction was inverted from the device; elsewhere assume macOS does
+const wheelInverted = e => typeof e.webkitDirectionInvertedFromDevice === 'boolean' ? e.webkitDirectionInvertedFromDevice : IS_MAC;
+
 export class Input {
   constructor(el, handlers) {
     this.el = el; this.h = handlers;
@@ -30,6 +34,9 @@ export class Input {
     e.preventDefault();
     let dy = e.deltaY;
     if (e.deltaMode === 1) dy *= 16; else if (e.deltaMode === 2) dy *= 400;
+    // scrolling up always zooms in, by how the fingers or wheel physically move: Macs invert wheel events
+    // (natural scrolling), so turn them back. A trackpad pinch (ctrl+wheel) is never inverted.
+    if (!e.ctrlKey && wheelInverted(e)) dy = -dy;
     // trackpad pinch arrives as ctrl+wheel
     const k = e.ctrlKey ? 0.012 : 0.0022;
     dy = Math.max(-240, Math.min(240, dy));
